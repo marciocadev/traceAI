@@ -38,6 +38,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>((demoParams?.get("tab") as Tab | null) ?? "detail");
   const [showInactive, setShowInactive] = useState(false);
   const [onlyUnreviewed, setOnlyUnreviewed] = useState(false);
+  const [onlySuspect, setOnlySuspect] = useState(false);
   const [viewer, setViewer] = useState<ViewerState | null>(() => {
     const id = demoParams?.get("viewer"); // demo mode only: ?viewer=C3 opens the code viewer on that change
     const change = id ? demoGraph.changes.find((c) => c.id === id) : undefined;
@@ -119,6 +120,17 @@ export function App() {
           >
             {counts.orphans ? `⚠ ${counts.orphans} with no requirement` : "✓ nothing without a requirement"}
           </button>
+          {counts.suspect > 0 && (
+            <button
+              type="button"
+              onClick={() => setOnlySuspect((v) => !v)}
+              aria-pressed={onlySuspect}
+              className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-400/15 dark:text-amber-300"
+              title="Nodes marked done with no code changes or unmet criteria. Click to highlight them in the graph."
+            >
+              ⚠ {counts.suspect} done without evidence
+            </button>
+          )}
           {counts.changes > 0 && (
             <span
               className={cx("rounded-full px-2 py-0.5 font-medium", counts.unreviewed ? "bg-sky-100 text-sky-800 dark:bg-sky-400/15 dark:text-sky-300" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300")}
@@ -151,7 +163,7 @@ export function App() {
       <div className="flex min-h-0 flex-1">
         <main className="min-w-0 flex-1">
           <ReactFlowProvider>
-            <FlowCanvas index={index} selectedId={effectiveSelected} showInactive={showInactive} onlyUnreviewed={onlyUnreviewed} onSelect={select} onToggleInactive={setShowInactive} onToggleUnreviewed={setOnlyUnreviewed} />
+            <FlowCanvas index={index} selectedId={effectiveSelected} showInactive={showInactive} onlyUnreviewed={onlyUnreviewed} onlySuspect={onlySuspect} onSelect={select} onToggleInactive={setShowInactive} onToggleUnreviewed={setOnlyUnreviewed} onToggleSuspect={setOnlySuspect} />
           </ReactFlowProvider>
         </main>
 
