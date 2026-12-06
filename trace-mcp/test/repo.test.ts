@@ -597,7 +597,7 @@ describe("acceptance criteria", () => {
       r.approveProposal(r.createProposal({ prompt_text: "x", session_id: S, new_nodes: [{ ref: "a", title: "A" }, { ref: "b", title: "B" }] }).proposal_id);
       // Put the database back in its v7 shape: criteria as plain strings, version 7.
       first.exec(`UPDATE nodes SET acceptance = '["first","second"]' WHERE id = 'R1'`);
-      first.exec("DROP INDEX changes_commit; ALTER TABLE changes DROP COLUMN commit_sha"); // later migrations re-add it
+      first.exec("DROP INDEX changes_commit; ALTER TABLE changes DROP COLUMN commit_sha; ALTER TABLE changes DROP COLUMN author_ambiguous"); // later migrations re-add it
       first.exec("PRAGMA user_version = 7");
       first.close();
       const upgraded = new TraceRepo(openDb(file), { projectId: "p" });

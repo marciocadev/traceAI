@@ -299,6 +299,64 @@ describe("stored contents", () => {
   });
 });
 
+describe("Stop reconciliation with concurrent sessions", () => {
+  const stop = (s: string) => fire("stop", { session_id: s, stop_hook_active: false });
+  const pause = () => { const t = Date.now(); while (Date.now() - t < 20); }; // file mtimes come from a coarse kernel clock that can lag by a few ms
+  const byFile = () => Object.fromEntries(repo.listChanges().map((c) => [c.file, c]));
+
+  it("marks each shell edit as ambiguous when both sessions were open, whoever's Stop saw it", () => {
+    fire("session-start", { session_id: "A" });
+    pause();
+    fire("session-start", { session_id: "B" });
+    pause();
+    write("src/a.ts", "export const a = 'from A';\n"); // A's shell
+    write("src/gen.ts", "// from B\n"); // B's shell
+    pause();
+    stop("B"); // B's Stop happens to see both files
+    const got = byFile();
+    expect(got["src/a.ts"]).toMatchObject({ session_id: "B", author_ambiguous: true });
+    expect(got["src/gen.ts"]).toMatchObject({ session_id: "B", author_ambiguous: true });
+    expect(got["src/a.ts"]!.rationale).toMatch(/Other open session\(s\): A/);
+  });
+
+  it("is not ambiguous when no other session could have made the edit", () => {
+    fire("session-start", { session_id: "A" });
+    pause();
+    write("src/a.ts", "export const a = 'only A';\n");
+    pause();
+    fire("session-start", { session_id: "B" }); // started AFTER the edit: cannot be its author
+    pause();
+    stop("A");
+    expect(byFile()["src/a.ts"]).toMatchObject({ session_id: "A", author_ambiguous: false });
+  });
+
+  it("a session that already ended is not a rival", () => {
+    fire("session-start", { session_id: "A" });
+    fire("session-start", { session_id: "B" });
+    pause();
+    fire("session-end", { session_id: "A" });
+    pause();
+    write("src/a.ts", "export const a = 'after A ended';\n");
+    stop("B");
+    expect(byFile()["src/a.ts"]).toMatchObject({ session_id: "B", author_ambiguous: false });
+  });
+
+  it("a lone session is never ambiguous", () => {
+    fire("session-start", { session_id: "A" });
+    write("src/a.ts", "export const a = 3;\n");
+    stop("A");
+    expect(byFile()["src/a.ts"]!.author_ambiguous).toBe(false);
+  });
+
+  it("Edit/Write changes are exact even with two sessions open", () => {
+    repo.activate("A", "R1");
+    fire("session-start", { session_id: "A" });
+    fire("session-start", { session_id: "B" });
+    tool("A", "Edit", "src/a.ts", () => write("src/a.ts", "export const a = 4;\n"));
+    expect(byFile()["src/a.ts"]).toMatchObject({ session_id: "A", author_ambiguous: false });
+  });
+});
+
 describe("Stop reconciliation", () => {
   const stop = (s = "A") => fire("stop", { session_id: s, stop_hook_active: false });
 

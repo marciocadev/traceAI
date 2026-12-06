@@ -8,7 +8,7 @@ const node = (id: string, title: string, status: GraphNode["status"], depends_on
 });
 const change = (id: string, node_id: string | null, file: string, patch: string, extra: Partial<GraphChange> = {}): GraphChange => ({
   id, node_id, attribution: node_id ? "active" : "unattributed", session_id: "sess-demo-1", tool: "Edit", file, operation: "modify",
-  patch, before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: T(10), has_content: false, content_skipped: null, out_of_scope: false, reviewed_at: null, commit_sha: null, ...extra,
+  patch, before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: T(10), has_content: false, content_skipped: null, out_of_scope: false, reviewed_at: null, commit_sha: null, author_ambiguous: false, ...extra,
 });
 
 const crit = (text: string, met = false) => ({ text, met, met_at: met ? T(8) : null });
@@ -52,7 +52,7 @@ export const demoGraph: ExportedGraph = {
     change("C3", "R2", "src/routes/login.ts", "--- a/src/routes/login.ts\n+++ b/src/routes/login.ts\n@@ -8,6 +8,12 @@ router.post(\"/login\", async (req, res) => {\n   const user = await users.find(req.body.email);\n-  res.json({ ok: true });\n+  if (!user || !(await verify(req.body.password, user.passwordHash))) {\n+    return res.status(401).json({ error: \"invalid\" });\n+  }\n+  const token = sign({ sub: user.id }, SECRET, { expiresIn: \"15m\" });\n+  res.json({ token });\n });\n", { has_content: true , reviewed_at: T(11) }),
     change("C6", "R2", "src/routes/login.ts", "--- a/src/routes/login.ts\n+++ b/src/routes/login.ts\n@@ -1,3 +1,4 @@\n import { Router } from \"express\";\n+import { rateLimit } from \"../middleware/rate-limit\";\n import { sign, verify } from \"../auth/jwt\";\n import { users } from \"../db/users\";\n", { has_content: true, ts: T(12) }),
     change("C7", "R2", "infra/deploy.yml", "--- a/infra/deploy.yml\n+++ b/infra/deploy.yml\n@@ -3,3 +3,4 @@ env:\n   NODE_ENV: production\n+  JWT_SECRET: ${{ secrets.JWT_SECRET }}\n   PORT: 8080\n", { out_of_scope: true, ts: T(13) }),
-    change("C4", null, "package-lock.json", "(large file; content not diffed)\n--- a/package-lock.json\n+++ b/package-lock.json\n", { tool: "Bash-reconciled", rationale: "Detected at turn end: changed outside Edit/Write (e.g. via the shell). Diff is relative to git HEAD." }),
+    change("C4", null, "package-lock.json", "(large file; content not diffed)\n--- a/package-lock.json\n+++ b/package-lock.json\n", { tool: "Bash-reconciled", author_ambiguous: true, rationale: "Detected at turn end: changed outside Edit/Write (e.g. via the shell). Diff is relative to git HEAD." }),
     change("C5", null, "src/utils/logger.ts", "--- /dev/null\n+++ b/src/utils/logger.ts\n@@ -0,0 +1,2 @@\n+export const log = console.log;\n+// added without being asked\n", { tool: "Write", operation: "create", ts: T(25), has_content: true }),
   ],
   sessions: [

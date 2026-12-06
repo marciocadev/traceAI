@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChangeOperation } from "../schema.js";
 import { matchesAny } from "../scope.js";
@@ -50,6 +50,15 @@ export function dirtyFiles(projectDir: string): DirtyFile[] | null {
 const baselineFile = (projectDir: string, sessionId: string) =>
   join(projectDir, ".trace", "baseline", `${sessionId.replace(/[^A-Za-z0-9_.-]/g, "_")}.json`);
 
+/** When the file last changed on disk (ISO), or null when it does not exist (deleted). */
+function modifiedAt(projectDir: string, rel: string): string | null {
+  try {
+    return statSync(join(projectDir, rel)).mtime.toISOString();
+  } catch {
+    return null;
+  }
+}
+
 const readFileOrNull = (abs: string): Buffer | null => (existsSync(abs) ? readFileSync(abs) : null);
 const currentHash = (projectDir: string, rel: string): string | null => readState(join(projectDir, rel)).hash;
 
@@ -94,6 +103,9 @@ function patchFor(projectDir: string, f: DirtyFile): string {
 }
 
 /**
+ * Known limit: the session whose Stop sees the file gets the credit, flagged `author_ambiguous` when another
+ * session was open at the time (see issue #4).
+ *
  * Records, as unattributed `Bash-reconciled` changes, every dirty file whose content is not
  * explained by a captured Edit/Write change or by the session baseline. Returns how many were recorded.
  */
@@ -120,6 +132,11 @@ export function reconcile(ctx: HookCtx, sessionId: string): number {
       continue;
     }
 
+    // Which session ran the shell command is unknowable. If another session was open when the file
+    // last changed, either could have done it: say so instead of presenting a guess as fact.
+    const at = modifiedAt(ctx.projectDir, f.path) ?? new Date().toISOString();
+    const rivals = ctx.repo.concurrentSessions(sessionId, at);
+
     const operation: ChangeOperation = f.status === "created" ? "create" : f.status === "deleted" ? "delete" : "modify";
     ctx.repo.recordChange({
       sessionId,
@@ -133,8 +150,11 @@ export function reconcile(ctx: HookCtx, sessionId: string): number {
         before: toSide(classify(f.status === "created" ? null : headBytes(ctx.projectDir, f.path), f.path)),
         after: toSide(classify(f.status === "deleted" ? null : readFileOrNull(join(ctx.projectDir, f.path)), f.path)),
       },
-      rationale: "Detected at turn end: changed outside Edit/Write (e.g. via the shell). Diff is relative to git HEAD.",
+      rationale:
+        "Detected at turn end: changed outside Edit/Write (e.g. via the shell). Diff is relative to git HEAD." +
+        (rivals.length ? ` Other open session(s): ${rivals.join(", ")}; the author may be any of them.` : ""),
       attribute: false,
+      authorAmbiguous: rivals.length > 0,
     });
     recorded++;
   }

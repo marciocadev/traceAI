@@ -150,6 +150,10 @@ const MIGRATIONS: string[] = [
   ALTER TABLE changes ADD COLUMN commit_sha TEXT;
   CREATE INDEX changes_commit ON changes(commit_sha);
   `,
+  // v10: a shell edit found at Stop while another session was open may belong to either of them
+  `
+  ALTER TABLE changes ADD COLUMN author_ambiguous INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function openDb(path: string): DatabaseSync {

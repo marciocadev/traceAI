@@ -75,6 +75,11 @@ export function ChangeCard({ change, defaultOpen = false, footer, onOpenEditor, 
                 out of scope
               </span>
             )}
+            {change.author_ambiguous && (
+              <span className="rounded bg-amber-100 px-1.5 font-semibold text-amber-800 dark:bg-amber-400/15 dark:text-amber-300" title={change.rationale ?? "Another session was open and may have made this change"}>
+                author unsure
+              </span>
+            )}
             {change.tool === "Bash-reconciled" && <span title="Detected at the end of the turn, outside Edit/Write">via shell</span>}
             <span>{timeAgo(change.ts)}</span>
           </span>
