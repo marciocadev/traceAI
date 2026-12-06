@@ -114,3 +114,59 @@ describe("config", () => {
     expect(loadConfig(d(), { TRACE_APPROVAL_WAIT: "abc" }).warnings[0]).toMatch(/TRACE_APPROVAL_WAIT/);
   });
 });
+
+describe("resuming reliably", () => {
+  const ctxOf = (d = deps()) => ({ repo, projectDir: mkdtempSync(join(tmpdir(), "trace-wait-")), config: DEFAULT_CONFIG, wait: d });
+
+  it("owns a proposal made without a session id after the session started (the model forgot session_id)", () => {
+    repo.touchSession("A");
+    const pr = propose("mcp-default", "x");
+    const msg = waitForDecision(repo, "A", 600, deps(() => repo.approveProposal(pr)));
+    expect(msg).toContain(`Approved ${pr}`);
+  });
+
+  it("does not own a forgotten-id proposal made before the session started", () => {
+    let t = Date.UTC(2026, 0, 1);
+    const r = new TraceRepo(openDb(":memory:"), { projectId: "p", now: () => new Date(t).toISOString() });
+    r.createProposal({ prompt_text: "p", session_id: "mcp-default", new_nodes: [{ ref: "a", title: "old" }] });
+    t += 60_000;
+    r.touchSession("A");
+    expect(r.pendingProposalsOf("A")).toEqual([]);
+    r.createProposal({ prompt_text: "p", session_id: "mcp-default", new_nodes: [{ ref: "b", title: "new" }] });
+    expect(r.pendingProposalsOf("A")).toEqual(["PR2"]);
+  });
+
+  it("an approval that landed before the turn ended resumes at once, without waiting", () => {
+    const pr = propose("A", "x");
+    repo.approveProposal(pr);
+    const msg = waitForDecision(repo, "A", 600, deps());
+    expect(msg).toContain(`Approved ${pr}`);
+    expect(polls).toBe(0);
+  });
+
+  it("tells the AI once: the next Stop lets the turn end", () => {
+    const pr = propose("A", "x");
+    repo.approveProposal(pr);
+    expect(waitForDecision(repo, "A", 600, deps())).not.toBeNull();
+    expect(waitForDecision(repo, "A", 1, deps())).toBeNull();
+    expect(repo.listEvents().filter((e) => e.kind === "ai_resumed").map((e) => e.ref)).toEqual([pr]);
+  });
+
+  it("does not restart work already under way from an old approval", () => {
+    const a = propose("A", "old");
+    repo.approveProposal(a);
+    repo.activate("A", "R1"); // started
+    propose("A", "new"); // a newer, still pending proposal
+    expect(repo.unannouncedDecisions("A")).toEqual([]);
+  });
+
+  it("the user's next message carries an unannounced decision (safety net)", () => {
+    const pr = propose("A", "x");
+    repo.approveProposal(pr);
+    const res = handle("user-prompt-submit", ctxOf(), { session_id: "A" });
+    const out = JSON.parse(res.stdout!);
+    expect(out.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
+    expect(out.hookSpecificOutput.additionalContext).toContain(`Approved ${pr}`);
+    expect(handle("user-prompt-submit", ctxOf(), { session_id: "A" }).stdout).toBeUndefined(); // told once
+  });
+});

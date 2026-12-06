@@ -6,7 +6,7 @@ import { WORKABLE_STATUSES } from "../schema.js";
 import { DEFAULT_CONFIG, type TraceConfig } from "../store/config.js";
 import type { TraceRepo } from "../store/repo.js";
 import { captureBaseline, reconcile } from "./reconcile.js";
-import { realDeps, waitForDecision, type WaitDeps } from "./wait.js";
+import { announce, realDeps, waitForDecision, type WaitDeps } from "./wait.js";
 import { describeChange, unifiedDiff } from "./diff.js";
 import { readState, saveSnapshot, takeSnapshot, toSide } from "./snapshot.js";
 
@@ -243,12 +243,21 @@ export function stop(ctx: HookCtx, input: HookInput): HookResult {
   return OK;
 }
 
+/**
+ * Safety net for when no Stop hook was waiting (it timed out, or was off): the user's next message, whatever
+ * it says, carries the decision so the AI picks up from it.
+ */
+export function userPromptSubmit(ctx: HookCtx, input: HookInput): HookResult {
+  const next = announce(ctx.repo, input.session_id);
+  return next ? context("UserPromptSubmit", next) : OK;
+}
+
 export function sessionEnd(ctx: HookCtx, input: HookInput): HookResult {
   ctx.repo.endSession(input.session_id);
   return OK;
 }
 
-export type HookEvent = "session-start" | "pre-tool-use" | "post-tool-use" | "stop" | "session-end";
+export type HookEvent = "session-start" | "user-prompt-submit" | "pre-tool-use" | "post-tool-use" | "stop" | "session-end";
 
 export function handle(event: HookEvent, ctx: HookCtx, input: HookInput): HookResult {
   switch (event) {
@@ -256,6 +265,7 @@ export function handle(event: HookEvent, ctx: HookCtx, input: HookInput): HookRe
     case "pre-tool-use": return preToolUse(ctx, input);
     case "post-tool-use": return postToolUse(ctx, input);
     case "stop": return stop(ctx, input);
+    case "user-prompt-submit": return userPromptSubmit(ctx, input);
     case "session-end": return sessionEnd(ctx, input);
   }
 }

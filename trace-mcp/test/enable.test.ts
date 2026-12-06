@@ -71,7 +71,7 @@ describe("hooks in a project that is not traced", () => {
 describe("plugin manifest", () => {
   it("declares every hook against the plugin's own bundle", () => {
     const hooks = (pluginHooks() as { hooks: Record<string, { matcher?: string; hooks: { command: string }[] }[]> }).hooks;
-    expect(Object.keys(hooks).sort()).toEqual(["PostToolUse", "PreToolUse", "SessionEnd", "SessionStart", "Stop"]);
+    expect(Object.keys(hooks).sort()).toEqual(["PostToolUse", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]);
     for (const groups of Object.values(hooks)) for (const g of groups) expect(g.hooks[0]!.command).toMatch(/^node "\$\{CLAUDE_PLUGIN_ROOT\}\/dist\/hook\.mjs" [a-z-]+$/);
     expect(hooks["PreToolUse"]![0]!.matcher).toContain("Bash");
   });

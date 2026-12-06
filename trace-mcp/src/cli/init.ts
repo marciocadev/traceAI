@@ -41,6 +41,7 @@ interface HookSpec {
 
 const HOOKS: HookSpec[] = [
   { event: "SessionStart", arg: "session-start", timeout: 30 },
+  { event: "UserPromptSubmit", arg: "user-prompt-submit", timeout: 10 },
   { event: "PreToolUse", matcher: "Edit|Write|MultiEdit|NotebookEdit|Bash", arg: "pre-tool-use", timeout: 30 },
   { event: "PostToolUse", matcher: "Edit|Write|MultiEdit|NotebookEdit", arg: "post-tool-use", timeout: 30 },
   // Long on purpose: Stop waits (up to waitForApproval, max 840 s) for the user to approve a pending proposal.
