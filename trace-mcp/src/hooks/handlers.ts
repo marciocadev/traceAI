@@ -1,4 +1,6 @@
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { readFileSync } from "node:fs";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { CLAUDE_MD_BEGIN, RULES_TEXT } from "../cli/init.js";
 import { matchesScope } from "../scope.js";
 import { WORKABLE_STATUSES } from "../schema.js";
 import { DEFAULT_CONFIG, type TraceConfig } from "../store/config.js";
@@ -88,6 +90,14 @@ export function bashViolation(command: string): string | null {
 
 // ------------------------------------------------------------------ events
 
+const projectHasRules = (dir: string): boolean => {
+  try {
+    return readFileSync(join(dir, "CLAUDE.md"), "utf8").includes(CLAUDE_MD_BEGIN);
+  } catch {
+    return false;
+  }
+};
+
 export function sessionStart(ctx: HookCtx, input: HookInput): HookResult {
   const { repo } = ctx;
   repo.touchSession(input.session_id, { cwd: input.cwd ?? null });
@@ -100,7 +110,9 @@ export function sessionStart(ctx: HookCtx, input: HookInput): HookResult {
       `trace session_id: ${input.session_id}\n` +
       `This project traces code back to requirements (MCP server "trace"). Pass session_id="${input.session_id}" in your first trace tool call. ` +
       `Edit/Write are blocked until a user-approved node is active (node_activate). ` +
-      `State: ${ready} approved/in-progress node(s), ${pending} proposal(s) awaiting the user's approval.\n`,
+      `State: ${ready} approved/in-progress node(s), ${pending} proposal(s) awaiting the user's approval.\n` +
+      // Installed as a plugin there is no CLAUDE.md block, so the rules travel with the session instead.
+      (projectHasRules(ctx.projectDir) ? "" : `\n${RULES_TEXT}\n`),
   };
 }
 

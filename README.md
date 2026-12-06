@@ -30,6 +30,17 @@ It also supports **several Claude Code sessions** at once in the same project; e
 
 ## Installation
 
+### As a Claude Code plugin (no script to run)
+
+```
+/plugin marketplace add marciocadev/traceAI
+/plugin install trace@traceai
+```
+
+That is all: it brings the MCP server and the hooks. Only Node 22.5+ is needed, no clone and no `trace init`. Tracing is **opt-in per project**: in a project nobody asked to trace the hooks do nothing and no `.trace/` is created. Say "use trace on this project" (or run `/trace:on`) and the first trace tool call creates `.trace/`; from then on the session start message carries the rules and edits need an approved requirement. Approve in the desktop app (or `trace approve` if you have the CLI). Use either the plugin or `trace init` in a project, not both: the hooks would run twice.
+
+### From source
+
 ```bash
 git clone https://github.com/marciocadev/traceAI.git
 cd traceAI/trace-mcp
@@ -39,6 +50,8 @@ npm run build          # produces dist/ (server, hooks and CLI)
 cd ../trace-ui
 npm install
 ```
+
+The plugin's bundle (`plugin/dist`) is rebuilt with `npm run build:plugin` in `trace-mcp` and committed, since an installed plugin has no build step.
 
 Optional: put the `trace` command on your PATH with `npm link` inside `trace-mcp`. Without it, use `node /path/to/traceAI/trace-mcp/dist/cli/main.js` wherever the examples say `trace`.
 
