@@ -170,6 +170,30 @@ cd trace-ui  && npm run typecheck && npm test
 
 After touching `trace-mcp`, run `npm run build` there: the app and the hooks use `dist/`.
 
+### End-to-end test (real Claude Code)
+
+The unit tests feed the hooks hand-written payloads. To check the real thing (Claude Code → hooks → MCP server → database), run:
+
+```bash
+cd trace-mcp
+npm run e2e                 # all scenarios
+E2E_ONLY=gate npm run e2e   # one scenario: gate, approved-edit, shell-edit, approve-denied, two-sessions
+```
+
+It needs `claude` on the PATH and logged in, and it makes real model calls (about $0.07 each, roughly $0.45 for all five). Each scenario builds a throwaway git project, runs `trace init` in it, drives `claude -p`, and asserts on the database:
+
+| Scenario | Checks |
+| --- | --- |
+| `gate` | `Write` is denied without an approved, active node |
+| `approved-edit` | after approval and `node_activate`, the edit is recorded with diff and full contents |
+| `shell-edit` | a shell edit with no node is reconciled at `Stop` as unattributed |
+| `approve-denied` | `trace approve` from the AI's shell is denied and the proposal stays pending |
+| `two-sessions` | two simultaneous sessions keep separate active nodes |
+
+Each scenario ends `pass`, `FAIL` or `inconclusive` (the model never attempted the action, so nothing was learned; re-run it). A failure names the hook behavior that broke and points at the Claude Code version. Exit code: 0 all passed, 1 a failure, 3 only inconclusive, 2 `claude` missing. Options: `E2E_MODEL=haiku` picks the model, `E2E_KEEP=1` keeps the temporary projects.
+
+Last verified with Claude Code **2.1.337**. This is not part of `npm test`, because it is slow and costs money; run it after upgrading Claude Code or changing a hook.
+
 ## Known limits
 
 - The hooks **never block your work** if they fail (they fail open): an internal error lets the edit through.
