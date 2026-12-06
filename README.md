@@ -162,6 +162,7 @@ In the app you can:
 - **Every edit is denied:** the proposal still needs approving or the node needs activating. The denial message says which.
 - **The hooks seem not to run:** check that `trace-mcp/dist/` exists (`npm run build`) and that `.claude/settings.json` points at the right path. Remember the hooks fail open: if they break, the edit goes through unrecorded.
 - **The app will not open the project:** the folder needs `.trace/graph.db`, and, when running from source, `node` must be on the PATH (`TRACE_NODE` changes the executable; `TRACE_MCP_DIST` the location of `trace-mcp/dist`). The installed app does not need Node.
+- **Windows app with a project inside WSL** (`\\wsl.localhost\<distro>\...`): SQLite cannot lock files across that share (it used to fail with "database is locked"), so for such a project the app runs its database access **inside that distro**, through `wsl.exe` and the Node installed there (found through a login shell, so nvm/volta work). Node 22.5+ must be installed in the distro; the one Claude Code uses already is.
 - **You want to block out-of-scope edits instead of only warning:** see the next section.
 
 ## File scope per requirement
