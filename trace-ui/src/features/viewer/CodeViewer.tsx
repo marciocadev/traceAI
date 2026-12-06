@@ -1,10 +1,11 @@
 import { DiffEditor } from "@monaco-editor/react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DiffView } from "../../components/DiffView";
 import { Button, ReviewButton } from "../../components/ui";
 import { countDiff } from "../../lib/diff";
 import type { ChangeContent, GraphChange } from "../../lib/types";
 import { buildViewItems, resolveSides, type ViewItem } from "../../lib/viewer";
+import { useIsDark } from "../../lib/theme";
 import { cx, errorMessage, timeAgo } from "../../lib/util";
 import { languageOf } from "./monacoSetup";
 
@@ -21,15 +22,6 @@ export interface CodeViewerProps {
   onClose: () => void;
 }
 
-const dark = window.matchMedia("(prefers-color-scheme: dark)");
-const useDarkTheme = () =>
-  useSyncExternalStore(
-    (cb) => {
-      dark.addEventListener("change", cb);
-      return () => dark.removeEventListener("change", cb);
-    },
-    () => dark.matches,
-  );
 
 const SKIP_REASON = {
   binary: "binary file",
@@ -46,7 +38,7 @@ export default function CodeViewer({ title, changes, allChanges, initialChangeId
   const [inline, setInline] = useState(false);
   const [cache, setCache] = useState<Record<string, ChangeContent>>({});
   const [error, setError] = useState<string | null>(null);
-  const isDark = useDarkTheme();
+  const isDark = useIsDark();
   const closeRef = useRef<HTMLButtonElement>(null);
 
   const item = items.find((i) => i.key === key);

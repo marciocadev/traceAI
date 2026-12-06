@@ -2,12 +2,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./index.css";
+import { initTheme } from "./lib/theme";
 
-// Follow the OS theme; Tailwind's `dark` variant keys off this class.
-const media = window.matchMedia("(prefers-color-scheme: dark)");
-const applyTheme = () => document.documentElement.classList.toggle("dark", media.matches);
-applyTheme();
-media.addEventListener("change", applyTheme);
+// Light, dark or the OS's; Tailwind's `dark` variant keys off the class this sets on <html>.
+initTheme();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
