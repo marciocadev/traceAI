@@ -95,7 +95,7 @@ fn set_project(app: AppHandle, state: State<'_, AppState>, dir: String) -> Resul
     }
     *state.project.lock().unwrap() = Some(dir.clone());
     start_watcher(app, dir.clone(), state.watcher_gen.clone());
-    Ok(dir.display().to_string())
+    Ok(plain_windows_path(&dir))
 }
 
 /// Polls the SQLite files (db + WAL) and tells the frontend when they change.
@@ -118,6 +118,62 @@ fn start_watcher(app: AppHandle, project: PathBuf, gen: Arc<AtomicU64>) {
     });
 }
 
+/// A project that lives inside WSL, as Windows sees it: `\\wsl.localhost\<distro>\...` or `\\wsl$\<distro>\...`
+/// (also with the `\\?\UNC\` prefix `canonicalize` adds).
+#[derive(Debug, PartialEq)]
+struct WslPath {
+    distro: String,
+    /// The same folder as a Linux path inside that distro.
+    path: String,
+}
+
+fn wsl_location(p: &str) -> Option<WslPath> {
+    let s = p.replace('/', "\\");
+    let rest = s.strip_prefix(r"\\?\UNC\").or_else(|| s.strip_prefix(r"\\"))?;
+    let mut parts = rest.split('\\').filter(|x| !x.is_empty());
+    let host = parts.next()?;
+    if !host.eq_ignore_ascii_case("wsl$") && !host.eq_ignore_ascii_case("wsl.localhost") {
+        return None;
+    }
+    let distro = parts.next()?.to_string();
+    Some(WslPath { distro, path: format!("/{}", parts.collect::<Vec<_>>().join("/")) })
+}
+
+/// `\\?\C:\x` -> `C:\x` and `\\?\UNC\host\share` -> `\\host\share`: the plain form other tools (and people) expect.
+fn plain_windows_path(p: &Path) -> String {
+    let s = p.display().to_string();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else {
+        s.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(s)
+    }
+}
+
+/// How the bridge process is started for `project`.
+///
+/// A project inside WSL opened from the Windows app must NOT be opened by Windows' Node: SQLite reaches it
+/// through the `\\wsl.localhost` network share, where its file locks do not work ("database is locked"), while
+/// the hooks inside WSL use the same database. So the bridge runs inside that distro, with its own Node (found
+/// through a login shell, so nvm/volta installs are on the PATH), on the Linux path; Windows only pipes JSON.
+fn bridge_command(node: &Path, script: &Path, project: &Path) -> (Command, Option<WslPath>) {
+    if cfg!(windows) {
+        if let Some(wsl) = wsl_location(&project.display().to_string()) {
+            let mut cmd = Command::new("wsl.exe");
+            cmd.args(["-d", &wsl.distro, "--cd", &wsl.path, "--exec", "bash", "-lc", r#"exec node "$(wslpath -u "$0")""#])
+                .arg(plain_windows_path(script))
+                .env("TRACE_PROJECT_DIR", &wsl.path)
+                .env("WSLENV", {
+                    let prev = std::env::var("WSLENV").unwrap_or_default();
+                    if prev.is_empty() { "TRACE_PROJECT_DIR".to_string() } else { format!("{prev}:TRACE_PROJECT_DIR") }
+                });
+            return (cmd, Some(wsl));
+        }
+    }
+    let mut cmd = Command::new(node);
+    cmd.arg(script).current_dir(project).env("TRACE_PROJECT_DIR", project);
+    (cmd, None)
+}
+
 /// Spawns the Node bridge for `project`, sends `request` on stdin and returns its JSON answer.
 fn run_bridge(rt: Runtime, project: PathBuf, request: Value) -> Result<Value, Error> {
     let Runtime { node, script } = rt;
@@ -128,11 +184,8 @@ fn run_bridge(rt: Runtime, project: PathBuf, request: Value) -> Result<Value, Er
         )));
     }
     let payload = serde_json::to_vec(&request)?;
-    let mut cmd = Command::new(&node);
-    cmd.arg(&script)
-        .current_dir(&project)
-        .env("TRACE_PROJECT_DIR", &project)
-        .stdin(Stdio::piped())
+    let (mut cmd, wsl) = bridge_command(&node, &script, &project);
+    cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(windows)]
@@ -140,16 +193,22 @@ fn run_bridge(rt: Runtime, project: PathBuf, request: Value) -> Result<Value, Er
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| Error::Msg(format!("Could not run `{}` ({e}). Install Node or set TRACE_NODE.", node.display())))?;
+    let mut child = cmd.spawn().map_err(|e| match &wsl {
+        Some(w) => Error::Msg(format!("Could not start WSL for the project in {} ({e}).", w.distro)),
+        None => Error::Msg(format!("Could not run `{}` ({e}). Install Node or set TRACE_NODE.", node.display())),
+    })?;
     child.stdin.take().expect("piped stdin").write_all(&payload)?;
     let out = child.wait_with_output()?;
     if out.stdout.is_empty() {
-        return Err(Error::Msg(format!(
-            "no response from bridge: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        )));
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(Error::Msg(match &wsl {
+            Some(w) => format!(
+                "The project is inside WSL ({}), so Trace reads it with the Node installed there; it did not answer: {err}. \
+                 Install Node 22.5 or newer in that distro (the one Claude Code uses works).",
+                w.distro
+            ),
+            None => format!("no response from bridge: {err}"),
+        }));
     }
     Ok(serde_json::from_slice(&out.stdout)?)
 }
@@ -303,3 +362,39 @@ mod title_bar_tests {
         assert_eq!(with_min_max("close,minimize,maximize:"), None);
     }
 }
+
+#[cfg(test)]
+mod wsl_tests {
+    use super::{plain_windows_path, wsl_location, WslPath};
+    use std::path::Path;
+
+    fn at(distro: &str, path: &str) -> Option<WslPath> {
+        Some(WslPath { distro: distro.into(), path: path.into() })
+    }
+
+    #[test]
+    fn recognizes_wsl_shares_in_every_spelling() {
+        assert_eq!(wsl_location(r"\\wsl.localhost\Ubuntu-26.04\home\marcio\cdk"), at("Ubuntu-26.04", "/home/marcio/cdk"));
+        assert_eq!(wsl_location(r"\\?\UNC\wsl.localhost\Ubuntu\home\m\p"), at("Ubuntu", "/home/m/p"));
+        assert_eq!(wsl_location(r"\\wsl$\Debian\srv\app\"), at("Debian", "/srv/app"));
+        assert_eq!(wsl_location(r"\\WSL.LOCALHOST\Ubuntu"), at("Ubuntu", "/"));
+        assert_eq!(wsl_location("//wsl.localhost/Ubuntu/home/m"), at("Ubuntu", "/home/m"));
+    }
+
+    #[test]
+    fn leaves_other_paths_alone() {
+        assert_eq!(wsl_location(r"C:\Users\m\proj"), None);
+        assert_eq!(wsl_location(r"\\?\C:\Users\m\proj"), None);
+        assert_eq!(wsl_location(r"\\fileserver\share\proj"), None);
+        assert_eq!(wsl_location("/home/m/proj"), None);
+        assert_eq!(wsl_location(r"\\wsl.localhost"), None);
+    }
+
+    #[test]
+    fn shows_paths_without_the_verbatim_prefix() {
+        assert_eq!(plain_windows_path(Path::new(r"\\?\C:\Program Files\Trace\bridge.mjs")), r"C:\Program Files\Trace\bridge.mjs");
+        assert_eq!(plain_windows_path(Path::new(r"\\?\UNC\wsl.localhost\Ubuntu\home")), r"\\wsl.localhost\Ubuntu\home");
+        assert_eq!(plain_windows_path(Path::new("/home/m")), "/home/m");
+    }
+}
+
