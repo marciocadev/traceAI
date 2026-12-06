@@ -76,6 +76,16 @@ describe("plugin manifest", () => {
     expect(hooks["PreToolUse"]![0]!.matcher).toContain("Bash");
   });
 
+  it("the committed bundle is the one stamped with the current plugin version (so `plugin update` delivers it)", async () => {
+    const pluginDir = join(__dirname, "..", "..", "plugin");
+    // @ts-expect-error plain .mjs helper shared with the build script
+    const { bundleHash } = (await import("../scripts/plugin-hash.mjs")) as { bundleHash: (d: string) => string };
+    const stamp = JSON.parse(readFileSync(join(pluginDir, ".bundle-hash.json"), "utf8"));
+    const manifest = JSON.parse(readFileSync(join(pluginDir, ".claude-plugin", "plugin.json"), "utf8"));
+    expect(stamp.hash, "plugin/ changed without `npm run build:plugin`").toBe(bundleHash(pluginDir));
+    expect(stamp.version, "rebuild after bumping plugin.json").toBe(manifest.version);
+  });
+
   it("the committed plugin files match what the build would write", () => {
     const committed = JSON.parse(readFileSync(join(__dirname, "..", "..", "plugin", "hooks", "hooks.json"), "utf8"));
     expect(committed).toEqual(pluginHooks());
