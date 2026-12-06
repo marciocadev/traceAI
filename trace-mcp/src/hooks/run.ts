@@ -6,7 +6,7 @@ import { TraceRepo } from "../store/repo.js";
 import { flushFallback, reportFailure } from "./errors.js";
 import { handle, type HookEvent, type HookInput, type HookResult } from "./handlers.js";
 
-export const EVENTS: HookEvent[] = ["session-start", "pre-tool-use", "post-tool-use", "stop", "session-end"];
+export const EVENTS: HookEvent[] = ["session-start", "user-prompt-submit", "pre-tool-use", "post-tool-use", "stop", "session-end"];
 
 const denyOutput = (reason: string): string =>
   JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });

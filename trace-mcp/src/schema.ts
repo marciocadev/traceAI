@@ -235,6 +235,7 @@ export const EventKind = z.enum([
   "node_status",
   "criterion_marked",
   "reviewed",
+  "ai_resumed",
 ]);
 export type EventKind = z.infer<typeof EventKind>;
 

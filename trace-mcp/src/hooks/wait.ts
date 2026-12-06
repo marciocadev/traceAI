@@ -22,15 +22,27 @@ const POLL_MS = 1000;
  * Returns that instruction, or null if nothing was pending or the wait ran out.
  */
 export function waitForDecision(repo: TraceRepo, sessionId: string, seconds: number, deps: WaitDeps = realDeps): string | null {
+  // Decided while the AI was still writing its last message (or while nobody waited): tell it now.
+  const already = announce(repo, sessionId);
+  if (already) return already;
   const pending = repo.pendingProposalsOf(sessionId);
   if (pending.length === 0 || seconds <= 0) return null;
   const deadline = deps.now() + Math.min(seconds, MAX_WAIT_SECONDS) * 1000;
   for (;;) {
-    const decided = repo.proposalStatuses(pending).filter((p) => p.status !== "pending");
-    if (decided.length > 0) return instruction(repo, sessionId, decided, pending.length - decided.length);
-    if (deps.now() >= deadline) return null;
     deps.sleep(POLL_MS);
+    const next = announce(repo, sessionId);
+    if (next) return next;
+    if (deps.now() >= deadline) return null;
   }
+}
+
+/** The instruction for decisions the AI has not heard of, marked as told; null when there are none. */
+export function announce(repo: TraceRepo, sessionId: string): string | null {
+  const decided = repo.unannouncedDecisions(sessionId);
+  if (decided.length === 0) return null;
+  const msg = instruction(repo, sessionId, decided, repo.pendingProposalsOf(sessionId).length);
+  repo.markAnnounced(sessionId, decided.map((d) => d.id));
+  return msg;
 }
 
 function instruction(

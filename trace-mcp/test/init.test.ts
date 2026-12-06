@@ -13,7 +13,7 @@ describe("trace init", () => {
   it("wires hooks, MCP server, CLAUDE.md and .gitignore", () => {
     runInit(dir, "/opt/trace/dist");
     const s = json(".claude/settings.json");
-    expect(Object.keys(s.hooks).sort()).toEqual(["PostToolUse", "PreToolUse", "SessionEnd", "SessionStart", "Stop"]);
+    expect(Object.keys(s.hooks).sort()).toEqual(["PostToolUse", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]);
     expect(s.hooks.PreToolUse[0].matcher).toContain("Bash");
     expect(s.hooks.PreToolUse[0].hooks[0].command).toBe('node "/opt/trace/dist/hooks/main.js" pre-tool-use');
     expect(json(".mcp.json").mcpServers.trace).toEqual({ command: "node", args: ["/opt/trace/dist/index.js"] });

@@ -364,13 +364,47 @@ export class TraceRepo {
     });
   }
 
-  /** Ids of the pending proposals made from prompts of `sessionId`. */
-  pendingProposalsOf(sessionId: string): string[] {
+  /**
+   * Proposals that belong to `sessionId`: made with its id, or made with no session id ("mcp-default", when the
+   * model forgot to pass it) after this session started. Without the second rule a forgotten id would mean the
+   * session never learns its proposal was approved.
+   */
+  proposalsOwnedBy(sessionId: string): { id: string; status: string; decided_at: string | null }[] {
+    const started = this.get("SELECT started_at FROM sessions WHERE id = ?", sessionId)?.["started_at"] as string | undefined;
     return this.all(
-      `SELECT p.id FROM proposals p JOIN prompts pr ON pr.id = p.prompt_id
-       WHERE p.status = 'pending' AND pr.session_id = ? ORDER BY CAST(SUBSTR(p.id, 3) AS INTEGER)`,
-      sessionId,
-    ).map((r) => r["id"] as string);
+      `SELECT p.id, p.status, p.decided_at FROM proposals p JOIN prompts pr ON pr.id = p.prompt_id
+       WHERE pr.session_id = ? OR (pr.session_id = 'mcp-default' AND ? IS NOT NULL AND pr.created_at >= ?)
+       ORDER BY CAST(SUBSTR(p.id, 3) AS INTEGER)`,
+      sessionId, started ?? null, started ?? "",
+    ).map((r) => ({ id: r["id"] as string, status: r["status"] as string, decided_at: (r["decided_at"] as string | null) ?? null }));
+  }
+
+  /** Ids of this session's pending proposals. */
+  pendingProposalsOf(sessionId: string): string[] {
+    return this.proposalsOwnedBy(sessionId).filter((p) => p.status === "pending").map((p) => p.id);
+  }
+
+  /** Decisions on this session's proposals that the AI has not been told about yet. */
+  unannouncedDecisions(sessionId: string): { id: string; status: string }[] {
+    const told = new Set(
+      this.all("SELECT ref FROM events WHERE kind = 'ai_resumed' AND session_id = ?", sessionId).map((r) => r["ref"] as string),
+    );
+    const owned = this.proposalsOwnedBy(sessionId);
+    const latest = owned.at(-1)?.id;
+    // Old decisions must not restart finished work (e.g. a resumed session from before this existed): only
+    // announce an approval whose nodes have not been started yet, or the session's latest proposal.
+    const notStarted = (id: string) => !!this.get("SELECT 1 FROM nodes WHERE proposal_id = ? AND status = 'approved'", id);
+    return owned
+      .filter((p) => p.status !== "pending" && !told.has(p.id))
+      .filter((p) => p.id === latest || (p.status === "approved" && notStarted(p.id)))
+      .map(({ id, status }) => ({ id, status }));
+  }
+
+  /** Records that the AI was told about these decisions, so it is told once. */
+  markAnnounced(sessionId: string, proposalIds: string[]): void {
+    tx(this.db, () => {
+      for (const id of proposalIds) this.logEvent("ai_resumed", sessionId, id);
+    });
   }
 
   proposalStatuses(ids: string[]): { id: string; status: string }[] {
