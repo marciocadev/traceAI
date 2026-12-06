@@ -180,6 +180,10 @@ A node's acceptance criteria are checkboxes that **only you** can tick, so a nod
 - When an approved amendment edits the criteria, those whose text did not change keep their ticks; new or reworded ones start unmet.
 - Progress shows on each node card (`☑ 1/2`) and in `trace nodes`.
 
+### Done without evidence
+
+The reverse of "no requirement": a node marked `done` that nothing backs up. The app flags a `done` node that has **no code changes** or whose **criteria are not all met** (possible with `criteriaMode: "warn"` or on nodes that predate criteria): a `⚠ no code` / `⚠ unmet` chip on the card, a note in its detail, and an amber "N done without evidence" counter in the header. Click the counter, or tick **Highlight done nodes without evidence**, to dim everything else. A `constraint` node is exempt from the no-code check, since it may legitimately produce none. Only `done` nodes are judged.
+
 ## When a hook fails
 
 The hooks **fail open** on purpose: a broken tracer must not stop your work, so a failing hook lets the edit through. That would leave gaps in the graph without telling you, so every failure is recorded:

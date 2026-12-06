@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseDiff, countDiff } from "./diff";
-import { buildFlow, indexGraph, ORPHAN_ID, reviewState, summarize } from "./graph";
+import { buildFlow, indexGraph, ORPHAN_ID, reviewState, summarize, suspectsOf } from "./graph";
 import type { ExportedGraph, GraphChange, GraphNode } from "./types";
 
 const T = "2026-12-06T10:00:00Z";
@@ -69,6 +69,34 @@ describe("indexGraph / buildFlow", () => {
     expect(dim(true)).toMatchObject({ R1: false, R2: true }); // R2 has nothing left to review
   });
 
+  it("flags done nodes with no code or unmet criteria, and nothing else", () => {
+    const withCriteria = (n: GraphNode, met: boolean): GraphNode => ({ ...n, acceptance: [{ text: "x", met, met_at: met ? T : null }] });
+    const none = { changes: 0 };
+    const some = { changes: 2 };
+    expect(suspectsOf(node("R1", "done"), none)).toEqual(["no_changes"]);
+    expect(suspectsOf(node("R1", "done"), some)).toEqual([]);
+    expect(suspectsOf(withCriteria(node("R1", "done"), false), some)).toEqual(["criteria_unmet"]);
+    expect(suspectsOf(withCriteria(node("R1", "done"), false), none)).toEqual(["no_changes", "criteria_unmet"]);
+    expect(suspectsOf(withCriteria(node("R1", "done"), true), some)).toEqual([]);
+    // not claimed as finished yet: nothing to doubt
+    for (const s of ["approved", "in_progress", "proposed", "dropped"] as const) expect(suspectsOf(node("R1", s), none)).toEqual([]);
+    // a constraint legitimately produces no code, but its criteria still count
+    expect(suspectsOf({ ...node("R1", "done"), kind: "constraint" }, none)).toEqual([]);
+    expect(suspectsOf(withCriteria({ ...node("R1", "done"), kind: "constraint" }, false), none)).toEqual(["criteria_unmet"]);
+  });
+
+  it("counts suspect nodes and dims the rest when filtering", () => {
+    const idx3 = indexGraph(graph({
+      nodes: [node("R1", "done"), node("R2", "done"), node("R3", "in_progress")],
+      changes: [change("C1", "R2")],
+    }));
+    expect(summarize(idx3).suspect).toBe(1);
+    const dim = Object.fromEntries(
+      buildFlow(idx3, { showInactive: false, selectedId: null, onlySuspect: true }).nodes.map((n) => [n.id, (n.data as { dimmed: boolean }).dimmed]),
+    );
+    expect(dim).toMatchObject({ R1: false, R2: true, R3: true });
+  });
+
   it("classifies review state", () => {
     expect(reviewState({ changes: 0, reviewed: 0 })).toBe("none");
     expect(reviewState({ changes: 3, reviewed: 0 })).toBe("pending");
@@ -114,6 +142,6 @@ describe("indexGraph / buildFlow", () => {
   });
 
   it("summarizes live nodes", () => {
-    expect(summarize(idx)).toEqual({ total: 3, inProgress: 1, done: 1, proposed: 1, orphans: 1, outOfScope: 0, unreviewed: 4, changes: 4 });
+    expect(summarize(idx)).toEqual({ total: 3, inProgress: 1, done: 1, proposed: 1, orphans: 1, outOfScope: 0, unreviewed: 4, changes: 4, suspect: 0 });
   });
 });

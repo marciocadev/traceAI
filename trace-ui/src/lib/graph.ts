@@ -96,10 +96,35 @@ export function indexGraph(graph: ExportedGraph): GraphIndex {
 
 // ------------------------------------------------------------------ flow
 
+/**
+ * Why a node marked `done` deserves a second look. This is the reverse of "no requirement":
+ * the AI said the request was fulfilled, but nothing backs it up.
+ */
+export type Suspect = "no_changes" | "criteria_unmet";
+
+export const SUSPECT_LABEL: Record<Suspect, string> = {
+  no_changes: "done, but no code changes",
+  criteria_unmet: "done, but acceptance criteria are not met",
+};
+
+/**
+ * Only `done` nodes are judged. A `constraint` node may legitimately produce no code, so it is exempt from
+ * the no-changes check (its criteria still count).
+ */
+export function suspectsOf(node: GraphNode, stats: Pick<NodeStats, "changes">): Suspect[] {
+  if (node.status !== "done") return [];
+  const out: Suspect[] = [];
+  if (stats.changes === 0 && node.kind !== "constraint") out.push("no_changes");
+  if (node.acceptance.some((c) => !c.met)) out.push("criteria_unmet");
+  return out;
+}
+
 export interface RequirementData extends Record<string, unknown> {
   node: GraphNode;
   stats: NodeStats;
   sessions: string[];
+  /** Reasons this done node looks unbacked; empty for everything else. */
+  suspects: Suspect[];
   /** Review filter is on and this node has nothing left to review. */
   dimmed: boolean;
 }
@@ -128,7 +153,7 @@ export const EMPTY_STATS: NodeStats = { changes: 0, added: 0, removed: 0, files:
 /** Lays the requirement DAG out left→right (dependencies on the left) plus the "no requirement" node below. */
 export function buildFlow(
   idx: GraphIndex,
-  opts: { showInactive: boolean; selectedId: string | null; onlyUnreviewed?: boolean },
+  opts: { showInactive: boolean; selectedId: string | null; onlyUnreviewed?: boolean; onlySuspect?: boolean },
 ): { nodes: FlowNodeSpec[]; edges: FlowEdgeSpec[] } {
   const visible = idx.graph.nodes.filter((n) => opts.showInactive || !STATUS[n.status].inactive);
   const ids = new Set(visible.map((n) => n.id));
@@ -160,13 +185,20 @@ export function buildFlow(
     const p = g.node(n.id);
     const position = { x: p.x - NODE_W / 2, y: p.y - NODE_H / 2 };
     const stats = idx.statsByNode.get(n.id) ?? EMPTY_STATS;
+    const suspects = suspectsOf(n, stats);
     maxY = Math.max(maxY, position.y + NODE_H);
     return {
       id: n.id,
       type: "requirement",
       position,
       selected: opts.selectedId === n.id,
-      data: { node: n, stats, sessions: idx.sessionsByNode.get(n.id) ?? [], dimmed: !!opts.onlyUnreviewed && stats.changes === stats.reviewed },
+      data: {
+        node: n,
+        stats,
+        sessions: idx.sessionsByNode.get(n.id) ?? [],
+        suspects,
+        dimmed: (!!opts.onlyUnreviewed && stats.changes === stats.reviewed) || (!!opts.onlySuspect && suspects.length === 0),
+      },
     };
   });
 
@@ -175,14 +207,14 @@ export function buildFlow(
     type: "orphan",
     position: { x: 8, y: visible.length ? maxY + 72 : 8 },
     selected: opts.selectedId === ORPHAN_ID,
-    data: { stats: idx.orphanStats, dimmed: !!opts.onlyUnreviewed && idx.orphanStats.changes === idx.orphanStats.reviewed },
+    data: { stats: idx.orphanStats, dimmed: (!!opts.onlyUnreviewed && idx.orphanStats.changes === idx.orphanStats.reviewed) || !!opts.onlySuspect },
   });
   return { nodes, edges };
 }
 
 // --------------------------------------------------------------- summary
 
-export function summarize(idx: GraphIndex): Record<"total" | "inProgress" | "done" | "proposed" | "orphans" | "outOfScope" | "unreviewed" | "changes", number> {
+export function summarize(idx: GraphIndex): Record<"total" | "inProgress" | "done" | "proposed" | "orphans" | "outOfScope" | "unreviewed" | "changes" | "suspect", number> {
   const live = idx.graph.nodes.filter((n) => !STATUS[n.status].inactive);
   return {
     total: live.length,
@@ -193,6 +225,7 @@ export function summarize(idx: GraphIndex): Record<"total" | "inProgress" | "don
     outOfScope: idx.graph.changes.filter((c) => c.out_of_scope).length,
     unreviewed: idx.graph.changes.filter((c) => c.reviewed_at === null).length,
     changes: idx.graph.changes.length,
+    suspect: live.filter((n) => suspectsOf(n, idx.statsByNode.get(n.id) ?? EMPTY_STATS).length > 0).length,
   };
 }
 

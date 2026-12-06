@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { GraphIndex } from "../lib/graph";
+import { SUSPECT_LABEL, suspectsOf, type GraphIndex } from "../lib/graph";
 import type { Criterion, GraphChange, GraphNode } from "../lib/types";
 import { STATUS } from "../lib/status";
 import { cx } from "../lib/util";
@@ -45,6 +45,7 @@ function CriterionRow({ criterion, disabled, onToggle }: { criterion: Criterion;
 export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer, onReview, onReviewNode, onCriterion }: Props) {
   const changes = [...(index.changesByNode.get(node.id) ?? [])].reverse();
   const stats = index.statsByNode.get(node.id);
+  const suspects = suspectsOf(node, stats ?? { changes: changes.length });
   const commits = [...new Set(changes.flatMap((c) => (c.commit_sha ? [c.commit_sha] : [])))];
   const metCount = node.acceptance.filter((c) => c.met).length;
   // Proposed nodes are not approved yet and finished-with nodes are frozen: the server refuses both.
@@ -64,6 +65,14 @@ export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer,
           {sessions.length > 0 && <span className="text-xs text-indigo-600 dark:text-indigo-300">● active session</span>}
         </div>
         <h2 className="text-lg font-semibold leading-snug">{node.title}</h2>
+        {suspects.length > 0 && (
+          <div role="note" className="space-y-0.5 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-400/10 dark:text-amber-200">
+            <p className="font-semibold">Marked done, but nothing backs it up:</p>
+            <ul className="list-disc pl-4">
+              {suspects.map((s) => <li key={s}>{SUSPECT_LABEL[s]}</li>)}
+            </ul>
+          </div>
+        )}
         {node.status === "proposed" && (
           <div className="flex items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-400/10 dark:text-amber-200">
             Waiting for your approval. No code can be written for this node until then.

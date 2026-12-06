@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
-import { reviewState, type RequirementData } from "../../../lib/graph";
+import { reviewState, SUSPECT_LABEL, type RequirementData } from "../../../lib/graph";
 import { STATUS } from "../../../lib/status";
 import { cx } from "../../../lib/util";
 import { KindTag, StatusBadge } from "../../../components/ui";
@@ -8,7 +8,7 @@ import { KindTag, StatusBadge } from "../../../components/ui";
 export type RequirementFlowNode = Node<RequirementData, "requirement">;
 
 function RequirementNode({ data, selected }: NodeProps<RequirementFlowNode>) {
-  const { node, stats, sessions, dimmed } = data;
+  const { node, stats, sessions, dimmed, suspects } = data;
   const style = STATUS[node.status];
   const review = reviewState(stats);
   const metCriteria = node.acceptance.filter((c) => c.met).length;
@@ -29,6 +29,14 @@ function RequirementNode({ data, selected }: NodeProps<RequirementFlowNode>) {
         <StatusBadge status={node.status} />
         <KindTag kind={node.kind} />
         <div className="ml-auto flex items-center gap-1">
+        {suspects.length > 0 && (
+          <span
+            title={suspects.map((s) => SUSPECT_LABEL[s]).join("; ")}
+            className="rounded bg-amber-100 px-1.5 font-mono text-[10px] font-semibold text-amber-800 dark:bg-amber-400/15 dark:text-amber-300"
+          >
+            ⚠ {suspects.includes("no_changes") ? "no code" : "unmet"}
+          </span>
+        )}
         {node.acceptance.length > 0 && (
           <span
             title={`${metCriteria} of ${node.acceptance.length} acceptance criteria met`}

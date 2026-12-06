@@ -8,14 +8,16 @@ interface Props {
   selectedId: string | null;
   showInactive: boolean;
   onlyUnreviewed: boolean;
+  onlySuspect: boolean;
   onSelect: (id: string | null) => void;
   onToggleInactive: (v: boolean) => void;
   onToggleUnreviewed: (v: boolean) => void;
+  onToggleSuspect: (v: boolean) => void;
 }
 
-export function FlowCanvas({ index, selectedId, showInactive, onlyUnreviewed, onSelect, onToggleInactive, onToggleUnreviewed }: Props) {
+export function FlowCanvas({ index, selectedId, showInactive, onlyUnreviewed, onlySuspect, onSelect, onToggleInactive, onToggleUnreviewed, onToggleSuspect }: Props) {
   const { nodes, edges } = useMemo(() => {
-    const flow = buildFlow(index, { showInactive, selectedId, onlyUnreviewed });
+    const flow = buildFlow(index, { showInactive, selectedId, onlyUnreviewed, onlySuspect });
     const rfNodes = flow.nodes.map((n) => ({ ...n, draggable: false, connectable: false })) as Node[];
     const rfEdges: Edge[] = flow.edges.map((e) => ({
       id: e.id,
@@ -26,7 +28,7 @@ export function FlowCanvas({ index, selectedId, showInactive, onlyUnreviewed, on
       style: e.dashed ? { strokeDasharray: "6 4" } : undefined,
     }));
     return { nodes: rfNodes, edges: rfEdges };
-  }, [index, showInactive, selectedId, onlyUnreviewed]);
+  }, [index, showInactive, selectedId, onlyUnreviewed, onlySuspect]);
 
   // `fitView` on init can run before the flex layout settles; refit whenever the set of visible nodes changes.
   const { fitView } = useReactFlow();
@@ -58,6 +60,7 @@ export function FlowCanvas({ index, selectedId, showInactive, onlyUnreviewed, on
           {([
             [showInactive, onToggleInactive, "Show dropped and rejected"],
             [onlyUnreviewed, onToggleUnreviewed, "Highlight only what is left to review"],
+            [onlySuspect, onToggleSuspect, "Highlight done nodes without evidence"],
           ] as const).map(([checked, toggle, label]) => (
             <label key={label} className="flex cursor-pointer items-center gap-2 rounded-md border border-zinc-200 bg-white/90 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90">
               <input type="checkbox" checked={checked} onChange={(e) => toggle(e.target.checked)} />

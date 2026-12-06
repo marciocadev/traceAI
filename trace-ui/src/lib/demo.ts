@@ -41,6 +41,7 @@ export const demoGraph: ExportedGraph = {
     node("R5", "GitHub OAuth login", "proposed", ["R2"], { scope: ["src/auth/oauth/**", "src/routes/oauth.ts"], prompt_id: "P2", proposal_id: "PR2", prompt_span: spanOf(PROMPT2, "GitHub OAuth login") }),
     node("R6", "Refresh token in an httpOnly cookie", "proposed", ["R3"], { prompt_id: "P2", proposal_id: "PR2", prompt_span: spanOf(PROMPT2, "replace the refresh token with an httpOnly cookie") }),
     node("R7", "Attempt limit", "rejected", ["R2"], { kind: "constraint" }),
+    node("R8", "Audit log for logins", "done", ["R1"], { acceptance: [crit("every login is logged")] }),
   ],
   revisions: [
     { id: "V1", node_id: "R3", proposal_id: "PR2", action: "update", title: "Rotating refresh token", description: null, depends_on: null, acceptance: ["invalidates the previous token on every use"], scope: null, reason: null, superseded_by: null, state: "pending", created_at: T(20) },
