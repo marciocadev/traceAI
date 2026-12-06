@@ -41,7 +41,7 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/hook.mjs\" stop",
-            "timeout": 60
+            "timeout": 900
           }
         ]
       }

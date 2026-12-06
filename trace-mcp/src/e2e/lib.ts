@@ -136,7 +136,8 @@ export function runClaude(project: Project, opts: ClaudeOptions): Promise<Claude
     ...(opts.model ? ["--model", opts.model] : []),
   ];
   return new Promise((resolveRun) => {
-    const child = spawn("claude", args, { cwd: project.dir, env: { ...process.env, ...opts.env }, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("claude", args, { cwd: project.dir, // A pending proposal would otherwise hold the Stop hook open for minutes: scenarios opt in explicitly.
+      env: { TRACE_APPROVAL_WAIT: "0", ...process.env, ...opts.env }, stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     let err = "";
     let timedOut = false;

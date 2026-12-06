@@ -266,7 +266,7 @@ export function App() {
               <ProposalsPanel
                 index={index}
                 onSelect={select}
-                onApprove={(id, nodes) => run(() => api.approve(id, nodes))}
+                onApprove={(id, nodes, drop) => run(() => api.approve(id, nodes, drop))}
                 onReject={(id, nodes) => run(() => api.reject(id, nodes))}
               />
             )}

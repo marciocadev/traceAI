@@ -6,6 +6,7 @@ import { WORKABLE_STATUSES } from "../schema.js";
 import { DEFAULT_CONFIG, type TraceConfig } from "../store/config.js";
 import type { TraceRepo } from "../store/repo.js";
 import { captureBaseline, reconcile } from "./reconcile.js";
+import { realDeps, waitForDecision, type WaitDeps } from "./wait.js";
 import { describeChange, unifiedDiff } from "./diff.js";
 import { readState, saveSnapshot, takeSnapshot, toSide } from "./snapshot.js";
 
@@ -33,6 +34,8 @@ export interface HookCtx {
   projectDir: string;
   /** Project settings (`.trace/config.json`); defaults apply when omitted. */
   config?: TraceConfig;
+  /** Clock and sleep for the approval wait (tests replace them). */
+  wait?: WaitDeps;
 }
 
 const OK: HookResult = { exitCode: 0 };
@@ -228,6 +231,14 @@ export function stop(ctx: HookCtx, input: HookInput): HookResult {
       // the failure above is already on stderr; never let reporting break the turn
     }
     return { exitCode: 0, stderr: `trace: ${message}\n` };
+  }
+  // Waiting on the user? Stay open until they decide, then tell the AI to carry on by itself.
+  try {
+    const seconds = (ctx.config ?? DEFAULT_CONFIG).waitForApproval;
+    const next = waitForDecision(ctx.repo, input.session_id, seconds, ctx.wait ?? realDeps);
+    if (next) return { exitCode: 0, stdout: JSON.stringify({ decision: "block", reason: next }) };
+  } catch (e) {
+    return { exitCode: 0, stderr: `trace: approval wait failed: ${(e as Error).message}\n` };
   }
   return OK;
 }

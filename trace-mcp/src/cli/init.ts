@@ -43,7 +43,8 @@ const HOOKS: HookSpec[] = [
   { event: "SessionStart", arg: "session-start", timeout: 30 },
   { event: "PreToolUse", matcher: "Edit|Write|MultiEdit|NotebookEdit|Bash", arg: "pre-tool-use", timeout: 30 },
   { event: "PostToolUse", matcher: "Edit|Write|MultiEdit|NotebookEdit", arg: "post-tool-use", timeout: 30 },
-  { event: "Stop", arg: "stop", timeout: 60 },
+  // Long on purpose: Stop waits (up to waitForApproval, max 840 s) for the user to approve a pending proposal.
+  { event: "Stop", arg: "stop", timeout: 900 },
   { event: "SessionEnd", arg: "session-end", timeout: 10 },
 ];
 

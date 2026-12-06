@@ -101,6 +101,14 @@ Or approve from the desktop app, in the **Proposals** tab.
 
 `approve` requires an interactive terminal; if Claude tries to run it through the shell, the hook blocks it. After approval, Claude activates the node (`node_activate`), edits, and every edit is recorded against it.
 
+### Choosing which criteria bind a requirement
+
+In the app, a proposal lists each node's acceptance criteria **ticked**. Untick the ones you do not want and they are removed from that node as you approve it; the AI is told only the ones you kept. From a terminal: `trace approve PR1 --drop-criteria R1:2,3` (1-based). This applies to new nodes; criteria inside an amendment of an existing node are approved or rejected with the amendment.
+
+### Continuing without typing "continue"
+
+When Claude proposes and stops to wait, the **Stop hook stays open** (up to `waitForApproval` seconds, default 600, at most 840) until you decide. Approve or reject in the app (or `trace approve`) and the hook hands Claude its next instruction: which nodes were approved (with their scope), to activate the first one, implement it and move on, or, if you rejected, to ask you what to change. You do not type anything in the Claude session. While it waits the session looks busy; press Esc to interrupt it. If you do not decide in time the turn ends as before and you can continue by hand. Set `"waitForApproval": 0` in `.trace/config.json` (or `TRACE_APPROVAL_WAIT=0`) to turn it off. Projects set up with an older `trace init` have a 60 s Stop timeout, so re-run `trace init` to get the long one (the plugin has it already).
+
 ### 4. Follow along and review
 
 ```bash

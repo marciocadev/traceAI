@@ -38,7 +38,7 @@ export const demoGraph: ExportedGraph = {
     node("R2", "POST /login endpoint returns a JWT", "in_progress", ["R1"], { scope: ["src/routes/**", "src/auth/**"], description: "Validates credentials and returns a signed token.", acceptance: [crit("401 on wrong password", true), crit("token expires in 15 min")], prompt_span: spanOf(PROMPT, "POST /login endpoint that returns a token") }),
     node("R3", "Refresh token", "approved", ["R2"], { prompt_span: spanOf(PROMPT, "add a refresh token") }),
     node("R4", "Shared auth types", "done", [], { kind: "implicit", description: "Needed to type the JWT payload." }),
-    node("R5", "GitHub OAuth login", "proposed", ["R2"], { scope: ["src/auth/oauth/**", "src/routes/oauth.ts"], prompt_id: "P2", proposal_id: "PR2", prompt_span: spanOf(PROMPT2, "GitHub OAuth login") }),
+    node("R5", "GitHub OAuth login", "proposed", ["R2"], { acceptance: [crit("the callback rejects a bad state parameter"), crit("an existing email account is linked, not duplicated")], scope: ["src/auth/oauth/**", "src/routes/oauth.ts"], prompt_id: "P2", proposal_id: "PR2", prompt_span: spanOf(PROMPT2, "GitHub OAuth login") }),
     node("R6", "Refresh token in an httpOnly cookie", "proposed", ["R3"], { prompt_id: "P2", proposal_id: "PR2", prompt_span: spanOf(PROMPT2, "replace the refresh token with an httpOnly cookie") }),
     node("R7", "Attempt limit", "rejected", ["R2"], { kind: "constraint" }),
     node("R8", "Audit log for logins", "done", ["R1"], { acceptance: [crit("every login is logged")] }),

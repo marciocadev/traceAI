@@ -364,6 +364,23 @@ export class TraceRepo {
     });
   }
 
+  /** Ids of the pending proposals made from prompts of `sessionId`. */
+  pendingProposalsOf(sessionId: string): string[] {
+    return this.all(
+      `SELECT p.id FROM proposals p JOIN prompts pr ON pr.id = p.prompt_id
+       WHERE p.status = 'pending' AND pr.session_id = ? ORDER BY CAST(SUBSTR(p.id, 3) AS INTEGER)`,
+      sessionId,
+    ).map((r) => r["id"] as string);
+  }
+
+  proposalStatuses(ids: string[]): { id: string; status: string }[] {
+    if (ids.length === 0) return [];
+    return this.all(`SELECT id, status FROM proposals WHERE id IN (${ids.map(() => "?").join(",")}) ORDER BY CAST(SUBSTR(id, 3) AS INTEGER)`, ...ids).map((r) => ({
+      id: r["id"] as string,
+      status: r["status"] as string,
+    }));
+  }
+
   listEvents(): GraphEvent[] {
     return this.all("SELECT * FROM events ORDER BY id").map((r) => ({
       id: r["id"] as number,
@@ -526,10 +543,18 @@ export class TraceRepo {
    * Human-only. Approves the pending items of a proposal (all, or only `nodeIds`:
    * new nodes of this proposal and/or nodes targeted by its pending revisions).
    */
-  approveProposal(proposalId: string, opts: { nodeIds?: string[] } = {}): void {
+  /**
+   * Human-only. `dropCriteria` maps a new node to the (0-based) acceptance criteria the user unticked:
+   * they are removed from the node as it is approved, so the user decides which criteria bind it.
+   */
+  approveProposal(proposalId: string, opts: { nodeIds?: string[]; dropCriteria?: Record<string, number[]> } = {}): void {
     tx(this.db, () => {
       this.requirePendingProposal(proposalId);
-      this.logEvent("proposal_approved", null, proposalId, opts.nodeIds?.length ? `only ${opts.nodeIds.join(", ")}` : null);
+      const dropped = Object.entries(opts.dropCriteria ?? {}).filter(([, v]) => v.length).map(([id, v]) => `${id}: ${v.length} criteri${v.length === 1 ? "on" : "a"} removed`);
+      this.logEvent(
+        "proposal_approved", null, proposalId,
+        [opts.nodeIds?.length ? `only ${opts.nodeIds.join(", ")}` : "", ...dropped].filter(Boolean).join("; ") || null,
+      );
       const ts = this.now();
 
       const newNodes = this.all("SELECT id FROM nodes WHERE proposal_id = ? AND status = 'proposed'", proposalId).map(
@@ -560,7 +585,19 @@ export class TraceRepo {
           }
         }
       }
+      const drop = opts.dropCriteria ?? {};
+      for (const [id, idxs] of Object.entries(drop)) {
+        if (!selectedNew.includes(id)) throw new TraceError("invalid_input", `Cannot drop criteria of ${id}: it is not a new node being approved in ${proposalId}`);
+        const n = this.requireNode(id);
+        const bad = idxs.find((i) => !Number.isInteger(i) || i < 0 || i >= n.acceptance.length);
+        if (bad !== undefined) throw new TraceError("invalid_input", `Node ${id} has no criterion ${bad + 1} (it has ${n.acceptance.length})`);
+      }
       for (const id of selectedNew) {
+        const gone = new Set(drop[id] ?? []);
+        if (gone.size) {
+          const kept = this.requireNode(id).acceptance.filter((_, i) => !gone.has(i));
+          this.run("UPDATE nodes SET acceptance = ? WHERE id = ?", JSON.stringify(kept), id);
+        }
         this.run("UPDATE nodes SET status = 'approved', updated_at = ? WHERE id = ?", ts, id);
       }
 

@@ -27,7 +27,8 @@ const ContentResponse = z.union([
 
 type Request =
   | { op: "export" }
-  | { op: "approve" | "reject"; args: { proposalId: string; nodeIds?: string[] } }
+  | { op: "approve"; args: { proposalId: string; nodeIds?: string[]; dropCriteria?: Record<string, number[]> } }
+  | { op: "reject"; args: { proposalId: string; nodeIds?: string[] } }
   | { op: "assign_change"; args: { changeId: string; nodeId: string; rationale?: string } }
   | { op: "criterion"; args: { nodeId: string; index: number; met: boolean } }
   | { op: "review"; args: { changeIds: string[]; reviewed: boolean } }
@@ -69,7 +70,7 @@ export const api = {
   },
 
   exportGraph: () => call({ op: "export" }),
-  approve: (proposalId: string, nodeIds?: string[]) => call({ op: "approve", args: { proposalId, nodeIds } }),
+  approve: (proposalId: string, nodeIds?: string[], dropCriteria?: Record<string, number[]>) => call({ op: "approve", args: { proposalId, nodeIds, dropCriteria } }),
   reject: (proposalId: string, nodeIds?: string[]) => call({ op: "reject", args: { proposalId, nodeIds } }),
   changeContents: callContents,
   setCriterion: (nodeId: string, index: number, met: boolean) => call({ op: "criterion", args: { nodeId, index, met } }),

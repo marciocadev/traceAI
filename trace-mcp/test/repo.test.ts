@@ -668,3 +668,31 @@ describe("event timeline", () => {
     expect(r.listEvents().filter((x) => x.kind === "session_start").map((x) => x.detail)).toEqual([null, "resumed"]);
   });
 });
+
+describe("approving with unticked criteria", () => {
+  let r: TraceRepo;
+  beforeEach(() => {
+    r = new TraceRepo(openDb(":memory:"), { projectId: "p" });
+    r.createProposal({ prompt_text: "p", session_id: "S", new_nodes: [{ ref: "a", title: "A", acceptance: ["one", "two", "three"] }, { ref: "b", title: "B", acceptance: ["x"] }] });
+  });
+
+  it("removes the unticked criteria from the node being approved, and logs it", () => {
+    r.approveProposal("PR1", { dropCriteria: { R1: [1] } });
+    expect(r.getNode("R1")!.acceptance.map((c) => c.text)).toEqual(["one", "three"]);
+    expect(r.getNode("R2")!.acceptance.map((c) => c.text)).toEqual(["x"]);
+    expect(r.listEvents().find((e) => e.kind === "proposal_approved")!.detail).toBe("R1: 1 criterion removed");
+  });
+
+  it("may drop every criterion, leaving a node with none", () => {
+    r.approveProposal("PR1", { dropCriteria: { R2: [0] } });
+    expect(r.getNode("R2")!.acceptance).toEqual([]);
+  });
+
+  it("refuses a bad index or a node that is not being approved, changing nothing", () => {
+    expect(() => r.approveProposal("PR1", { dropCriteria: { R1: [3] } })).toThrow(/no criterion 4/);
+    expect(() => r.approveProposal("PR1", { nodeIds: ["R1"], dropCriteria: { R2: [0] } })).toThrow(/not a new node being approved/);
+    expect(() => r.approveProposal("PR1", { dropCriteria: { R9: [0] } })).toThrow();
+    expect(r.getNode("R1")!.status).toBe("proposed");
+    expect(r.getNode("R1")!.acceptance).toHaveLength(3);
+  });
+});
