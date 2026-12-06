@@ -180,6 +180,10 @@ A node's acceptance criteria are checkboxes that **only you** can tick, so a nod
 - When an approved amendment edits the criteria, those whose text did not change keep their ticks; new or reworded ones start unmet.
 - Progress shows on each node card (`☑ 1/2`) and in `trace nodes`.
 
+### Exporting a report
+
+`trace export --format md|html [--no-content] [--out <file>]` (JSON stays the default). **Markdown** has a mermaid diagram of the graph, each requirement with its criteria and changes, diffs collapsed under `<details>`, and a section for changes with no requirement. **HTML** is one self-contained file: inline CSS and an inline SVG graph, no scripts and no network requests, with everything the AI or you wrote escaped. `--no-content` leaves out diffs and prompts, keeping only the shape of the work (for sharing beyond the team). In the app, **Export…** in the header does the same; the save dialog is opened by the app itself, so the page can never choose where a file is written.
+
 ### Notifications
 
 While the app is in the background it shows a desktop notification when a **proposal needs your approval** and when the AI **tried to edit while waiting** for it (one alert per minute per session, so a retrying model does not flood you). Turn them off with the **notify** checkbox in the header. The first load never notifies about an old backlog. Clicking a desktop notification cannot reach the app on every platform, so the window opens the **Proposals** tab when you come back to it after an alert. The only permissions added are checking/asking for notification permission and sending one.
