@@ -106,12 +106,21 @@ export function makeProject(keep: boolean): Project {
   return { dir, repo, cleanup: () => !keep && rmSync(dir, { recursive: true, force: true }) };
 }
 
+/** Makes the project's database unreadable, the way a corrupted disk would. The repo handle must not be used afterwards. */
+export function corruptDb(project: Project): void {
+  const db = join(project.dir, ".trace", "graph.db");
+  for (const suffix of ["-wal", "-shm"]) rmSync(db + suffix, { force: true });
+  writeFileSync(db, "not an sqlite database ".repeat(100));
+}
+
 export interface ClaudeOptions {
   prompt: string;
   sessionId?: string;
   model?: string;
   timeoutMs?: number;
   maxTurns?: number;
+  /** Extra environment for the claude process (and therefore its hooks). */
+  env?: Record<string, string>;
 }
 
 export function runClaude(project: Project, opts: ClaudeOptions): Promise<ClaudeRun> {
@@ -127,7 +136,7 @@ export function runClaude(project: Project, opts: ClaudeOptions): Promise<Claude
     ...(opts.model ? ["--model", opts.model] : []),
   ];
   return new Promise((resolveRun) => {
-    const child = spawn("claude", args, { cwd: project.dir, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("claude", args, { cwd: project.dir, env: { ...process.env, ...opts.env }, stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     let err = "";
     let timedOut = false;

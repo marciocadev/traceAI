@@ -57,6 +57,10 @@ export const demoGraph: ExportedGraph = {
     { id: "sess-demo-0", cwd: "/demo", started_at: T(-60), last_seen_at: T(-30), ended_at: T(-30), active_node: null },
   ],
   active_nodes: { "sess-demo-1": "R2" },
+  hook_errors: [
+    { id: 1, event: "post-tool-use", session_id: "sess-demo-1", message: "Error: SQLITE_BUSY: database is locked\n    at TraceRepo.recordChange (repo.js:412)", ts: T(12) },
+    { id: 2, event: "stop", session_id: "sess-demo-1", message: "reconcile failed: git status exited with 128", ts: T(26) },
+  ],
 };
 
 const text = (t: string | null): ChangeContent["before"] => ({ exists: t !== null, text: t, skipped: null });

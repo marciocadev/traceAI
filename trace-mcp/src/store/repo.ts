@@ -17,6 +17,7 @@ import {
   type GraphChange,
   type GraphNode,
   type GraphProposal,
+  type GraphHookError,
   type GraphSession,
   type GraphPrompt,
   type GraphRevision,
@@ -306,6 +307,7 @@ export class TraceRepo {
       changes: this.listChanges(),
       sessions: this.listSessions(),
       active_nodes: active,
+      hook_errors: this.listHookErrors(),
     };
   }
 
@@ -765,6 +767,33 @@ export class TraceRepo {
       out[id] = { before: side("before"), after: side("after") };
     }
     return out;
+  }
+
+  // ------------------------------------------------------------------ hook errors
+
+  /** Keeps the newest rows only, so a hook failing on every call cannot grow the database without bound. */
+  static readonly MAX_HOOK_ERRORS = 500;
+
+  recordHookError(event: string, sessionId: string | null, message: string, ts: string = this.now()): void {
+    this.run("INSERT INTO hook_errors (event, session_id, message, ts) VALUES (?, ?, ?, ?)", event, sessionId, message.slice(0, 2000), ts);
+    this.run("DELETE FROM hook_errors WHERE id <= (SELECT MAX(id) FROM hook_errors) - ?", TraceRepo.MAX_HOOK_ERRORS);
+  }
+
+  listHookErrors(): GraphHookError[] {
+    return this.all("SELECT id, event, session_id, message, ts FROM hook_errors ORDER BY id").map((r) => ({
+      id: r["id"] as number,
+      event: r["event"] as string,
+      session_id: (r["session_id"] as string | null) ?? null,
+      message: r["message"] as string,
+      ts: r["ts"] as string,
+    }));
+  }
+
+  /** Human-only: forgets the recorded failures. Returns how many were removed. */
+  clearHookErrors(): number {
+    const n = (this.get("SELECT COUNT(*) AS n FROM hook_errors")?.["n"] as number | undefined) ?? 0;
+    this.run("DELETE FROM hook_errors");
+    return n;
   }
 
   // ------------------------------------------------------------------ ignored files

@@ -202,6 +202,16 @@ export const GraphSession = z.object({
 });
 export type GraphSession = z.infer<typeof GraphSession>;
 
+/** A hook that crashed or could not finish. Hooks fail open, so this is the only trace of the lost tracking. */
+export const GraphHookError = z.object({
+  id: z.number().int(),
+  event: z.string(),
+  session_id: z.string().nullable(),
+  message: z.string(),
+  ts: z.string(),
+});
+export type GraphHookError = z.infer<typeof GraphHookError>;
+
 export const ExportedGraph = z.object({
   schema_version: z.literal(SCHEMA_VERSION),
   project_id: z.string(),
@@ -213,5 +223,6 @@ export const ExportedGraph = z.object({
   changes: z.array(GraphChange),
   sessions: z.array(GraphSession),
   active_nodes: z.record(z.string(), z.string()),
+  hook_errors: z.array(GraphHookError),
 });
 export type ExportedGraph = z.infer<typeof ExportedGraph>;

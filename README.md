@@ -156,6 +156,16 @@ At the end of every turn, traceAI looks at what git says changed and records any
 
 Ignoring only applies to the end-of-turn reconciliation. A file the AI edited through `Edit`/`Write` is always recorded, even if it matches. Skipped files are not hidden: `trace changes` ends with "(N file(s) ignored by the config: ...)".
 
+## When a hook fails
+
+The hooks **fail open** on purpose: a broken tracer must not stop your work, so a failing hook lets the edit through. That would leave gaps in the graph without telling you, so every failure is recorded:
+
+- In the database (`hook_errors`), or in `.trace/hook-errors.log` when the database itself is the problem. The log is imported into the database the next time a hook or `trace` command can reach it.
+- In the app: a red "tracking failed N×" chip in the header and an **Errors** tab with the details.
+- In the terminal: `trace errors` lists them; `trace errors --clear` forgets them (needs a terminal of your own; the AI cannot clear them).
+
+**Strict mode** flips the default for `PreToolUse`: if that hook fails, the tool call is **blocked** with a message saying why, instead of going through unrecorded. Turn it on with `TRACE_STRICT=1` or `"strict": true` in `.trace/config.json` (the environment variable wins). Other hooks keep failing open, since they cannot block anything.
+
 ## MCP tools Claude gets
 
 | Tool | Purpose |
@@ -192,10 +202,10 @@ The unit tests feed the hooks hand-written payloads. To check the real thing (Cl
 ```bash
 cd trace-mcp
 npm run e2e                 # all scenarios
-E2E_ONLY=gate npm run e2e   # one scenario: gate, approved-edit, shell-edit, approve-denied, two-sessions
+E2E_ONLY=gate npm run e2e   # one scenario: gate, approved-edit, shell-edit, approve-denied, hook-failure, strict-block, two-sessions
 ```
 
-It needs `claude` on the PATH and logged in, and it makes real model calls (about $0.07 each, roughly $0.45 for all five). Each scenario builds a throwaway git project, runs `trace init` in it, drives `claude -p`, and asserts on the database:
+It needs `claude` on the PATH and logged in, and it makes real model calls (about $0.07 each, roughly $0.60 for all seven). Each scenario builds a throwaway git project, runs `trace init` in it, drives `claude -p`, and asserts on the database:
 
 | Scenario | Checks |
 | --- | --- |
@@ -203,6 +213,8 @@ It needs `claude` on the PATH and logged in, and it makes real model calls (abou
 | `approved-edit` | after approval and `node_activate`, the edit is recorded with diff and full contents |
 | `shell-edit` | a shell edit with no node is reconciled at `Stop` as unattributed |
 | `approve-denied` | `trace approve` from the AI's shell is denied and the proposal stays pending |
+| `hook-failure` | with an unreadable database the edit still goes through, and the failure lands in `.trace/hook-errors.log` |
+| `strict-block` | with `TRACE_STRICT=1` the same failure blocks the edit and says why |
 | `two-sessions` | two simultaneous sessions keep separate active nodes |
 
 Each scenario ends `pass`, `FAIL` or `inconclusive` (the model never attempted the action, so nothing was learned; re-run it). A failure names the hook behavior that broke and points at the Claude Code version. Exit code: 0 all passed, 1 a failure, 3 only inconclusive, 2 `claude` missing. Options: `E2E_MODEL=haiku` picks the model, `E2E_KEEP=1` keeps the temporary projects.
@@ -211,7 +223,7 @@ Last verified with Claude Code **2.1.337**. This is not part of `npm test`, beca
 
 ## Known limits
 
-- The hooks **never block your work** if they fail (they fail open): an internal error lets the edit through.
+- By default the hooks **never block your work** if they fail (they fail open): an internal error lets the edit through. The failure is recorded and shown, and strict mode (`TRACE_STRICT=1`) blocks instead.
 - With several sessions editing at once, detection of shell-made changes can misattribute; edits through `Edit`/`Write` are always exact.
 - Sensitive content (keys, credentials), binary files and files over 2 MB do not have their text stored, only the record of the change.
 - The app bundle is large because of the Monaco editor.

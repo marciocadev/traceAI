@@ -71,6 +71,9 @@ export function bashViolation(command: string): string | null {
   if (/\breview\s+(--node\b|C\d)/i.test(command)) {
     return "Marking diffs as reviewed is reserved for the user. Ask them to run `trace review` in their own terminal or use the UI.";
   }
+  if (/\berrors\s+--clear\b/i.test(command)) {
+    return "Clearing the recorded hook failures is reserved for the user. Ask them to run `trace errors --clear` in their own terminal.";
+  }
   if (/cli[\\/]bridge(\.js)?\b/.test(command)) {
     return "The desktop bridge is the user's approval channel; it is not available from the AI's shell.";
   }
@@ -195,7 +198,13 @@ export function stop(ctx: HookCtx, input: HookInput): HookResult {
   try {
     reconcile(ctx, input.session_id);
   } catch (e) {
-    return { exitCode: 0, stderr: `trace: reconcile failed: ${(e as Error).message}\n` };
+    const message = `reconcile failed: ${(e as Error).message}`;
+    try {
+      ctx.repo.recordHookError("stop", input.session_id, message);
+    } catch {
+      // the failure above is already on stderr; never let reporting break the turn
+    }
+    return { exitCode: 0, stderr: `trace: ${message}\n` };
   }
   return OK;
 }

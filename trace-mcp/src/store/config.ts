@@ -16,6 +16,8 @@ export const DEFAULT_IGNORE: readonly string[] = [
 const ConfigFile = z
   .object({
     scopeMode: ScopeMode.optional(),
+    /** When true, a failing PreToolUse hook blocks the tool call instead of letting it through. */
+    strict: z.boolean().optional(),
     /** Extra globs the Stop reconciliation skips (same dialect as node scopes). */
     ignore: z.array(z.string()).optional(),
     /** Set false to drop the built-in lockfile list and use only `ignore`. */
@@ -25,14 +27,16 @@ const ConfigFile = z
 
 export interface TraceConfig {
   scopeMode: ScopeMode;
+  /** Fail closed: a PreToolUse failure denies the tool call. Default false (fail open). */
+  strict: boolean;
   /** Effective ignore list: built-in defaults (unless disabled) plus the project's own globs. */
   ignore: string[];
 }
 
-export const DEFAULT_CONFIG: TraceConfig = { scopeMode: "warn", ignore: [...DEFAULT_IGNORE] };
+export const DEFAULT_CONFIG: TraceConfig = { scopeMode: "warn", strict: false, ignore: [...DEFAULT_IGNORE] };
 
 /**
- * Project settings from `.trace/config.json`, with `TRACE_SCOPE_MODE` overriding the file.
+ * Project settings from `.trace/config.json`, with `TRACE_SCOPE_MODE` and `TRACE_STRICT` overriding the file.
  * A broken file never blocks work: it falls back to defaults and reports the problem in `warnings`.
  */
 export function loadConfig(
@@ -48,6 +52,7 @@ export function loadConfig(
       const parsed = ConfigFile.safeParse(JSON.parse(readFileSync(file, "utf8")));
       if (parsed.success) {
         if (parsed.data.scopeMode) config.scopeMode = parsed.data.scopeMode;
+        if (parsed.data.strict !== undefined) config.strict = parsed.data.strict;
         const own: string[] = [];
         for (const g of parsed.data.ignore ?? []) {
           const problem = validateGlob(g);
@@ -59,6 +64,10 @@ export function loadConfig(
     } catch (e) {
       warnings.push(`${file}: ${(e as Error).message}`);
     }
+  }
+
+  if (env["TRACE_STRICT"] !== undefined && env["TRACE_STRICT"] !== "") {
+    config.strict = /^(1|true|yes|on)$/i.test(env["TRACE_STRICT"]);
   }
 
   const fromEnv = env["TRACE_SCOPE_MODE"];

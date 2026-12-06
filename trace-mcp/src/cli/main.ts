@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { openDb } from "../store/db.js";
 import { resolveProject } from "../store/project.js";
 import { TraceRepo } from "../store/repo.js";
+import { flushFallback } from "../hooks/errors.js";
 import { runCommand } from "./index.js";
 
 // --project <dir> is global, so peel it off before the command parser.
@@ -33,6 +34,8 @@ if (argv[0] === "init") {
 
 const loc = resolveProject({ dir });
 const repo = new TraceRepo(openDb(loc.dbPath), { projectId: loc.projectId });
+// Failures parked in the fallback log while the database was unreachable come back into view here.
+flushFallback(repo, loc.projectDir);
 process.exitCode = runCommand(argv, repo, {
   out: (s) => process.stdout.write(s),
   err: (s) => process.stderr.write(s),

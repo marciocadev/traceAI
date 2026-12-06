@@ -25,6 +25,7 @@ Usage: trace [--project <dir>] [--json] <command>
                                      List captured code changes
   review <Cn[,Cn...]> [--undo]       Mark changes as reviewed (or --undo)        (human, TTY only)
   review --node <Rn>                 Mark every change of a node as reviewed     (human, TTY only)
+  errors [--clear]                   Hook failures on record (--clear forgets them) (--clear: human, TTY only)
   sessions                           Sessions and the node each one is working on
   export [--out <file>]              Full graph as JSON (stdout if no --out)
 `;
@@ -63,6 +64,7 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
       patch: { type: "boolean" },
       out: { type: "string" },
       undo: { type: "boolean" },
+      clear: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -206,6 +208,24 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
       if (ignored.length) {
         io.out(`(${ignored.length} file(s) ignored by the config: ${ignored.join(", ")}. See "ignore" in .trace/config.json)\n`);
       }
+      return 0;
+    }
+
+    case "errors": {
+      if (values.clear) {
+        if (!io.isTTY) {
+          io.err("Refusing to clear hook errors without a terminal. That is your call, not the AI's: run it yourself.\n");
+          return 3;
+        }
+        io.out(`${repo.clearHookErrors()} hook error(s) cleared.\n`);
+        return 0;
+      }
+      const list = repo.listHookErrors();
+      emit(list, () =>
+        list.length
+          ? list.map((e) => `${pad(String(e.id), 4)} ${e.ts}  ${pad(e.event, 14)} ${pad(e.session_id ?? "-", 38)} ${e.message.split("\n")[0]}`).join("\n") + "\n"
+          : "No hook failures on record.\n",
+      );
       return 0;
     }
 
