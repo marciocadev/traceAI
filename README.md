@@ -110,7 +110,7 @@ npm run tauri dev      # desktop app
 npm run dev            # browser only, with demo data (read-only)
 ```
 
-Under "Open project…" choose a folder that has `.trace/graph.db`; it only exists after the first Claude Code session with the server on. The app needs `node` on the PATH and `trace-mcp` already built, and it refreshes by itself when the database changes.
+Under "Open project…" choose a folder that has `.trace/graph.db`; it only exists after the first Claude Code session with the server on. When run from source (`npm run tauri dev`) the app needs `node` on the PATH and `trace-mcp` already built; the **installed** app carries its own Node and needs neither. It refreshes by itself when the database changes.
 
 In the app you can:
 
@@ -125,7 +125,7 @@ In the app you can:
 - **Claude never proposes requirements:** check that the `trace` server shows up in `/mcp` inside Claude Code and that the `CLAUDE.md` block was written (run `trace init` again).
 - **Every edit is denied:** the proposal still needs approving or the node needs activating. The denial message says which.
 - **The hooks seem not to run:** check that `trace-mcp/dist/` exists (`npm run build`) and that `.claude/settings.json` points at the right path. Remember the hooks fail open: if they break, the edit goes through unrecorded.
-- **The app will not open the project:** the folder needs `.trace/graph.db`, and `node` must be on the PATH (`TRACE_NODE` changes the executable; `TRACE_MCP_DIST` changes the location of `dist/`).
+- **The app will not open the project:** the folder needs `.trace/graph.db`, and, when running from source, `node` must be on the PATH (`TRACE_NODE` changes the executable; `TRACE_MCP_DIST` the location of `trace-mcp/dist`). The installed app does not need Node.
 - **You want to block out-of-scope edits instead of only warning:** see the next section.
 
 ## File scope per requirement
