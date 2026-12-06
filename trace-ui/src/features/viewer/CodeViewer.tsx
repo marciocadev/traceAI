@@ -43,7 +43,9 @@ export default function CodeViewer({ title, changes, allChanges, initialChangeId
 
   const item = items.find((i) => i.key === key);
 
-  useEffect(() => closeRef.current?.focus(), []);
+  useEffect(() => {
+    closeRef.current?.focus();
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);

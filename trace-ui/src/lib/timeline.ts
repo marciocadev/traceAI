@@ -16,7 +16,7 @@ export interface TimelineEntry {
   human: boolean;
 }
 
-const HUMAN: ReadonlySet<EntryKind> = new Set(["proposal_approved", "proposal_rejected", "criterion_marked", "reviewed"]);
+const HUMAN: ReadonlySet<EntryKind> = new Set(["proposal_approved", "proposal_rejected", "criterion_marked", "reviewed", "permission_decided"]);
 
 function eventText(e: GraphEvent): string {
   const ref = e.ref ?? "";
@@ -31,6 +31,8 @@ function eventText(e: GraphEvent): string {
     case "node_activated": return `Started working on ${ref}`;
     case "node_status": return `Marked ${ref} ${e.detail === "done" ? "done" : (e.detail ?? "").replace("_", " ")}`;
     case "criterion_verified": return `The AI verified a criterion of ${ref}${e.detail ? `: ${e.detail}` : ""}`;
+    case "permission_requested": return `Claude asked to use ${e.detail ?? "a tool"}`;
+    case "permission_decided": return `You ${e.detail ?? "answered a permission request"}`;
     case "criterion_marked": return `You marked a criterion of ${ref} ${e.detail ?? ""}`.trim();
     case "reviewed": return `You ${e.detail?.startsWith("unreviewed") ? "un-reviewed" : "reviewed"} diffs${ref ? ` of ${ref}` : ""}`;
   }

@@ -154,7 +154,20 @@ In the app you can:
 - open any change in **Monaco** (whole file, side by side or inline);
 - approve or reject proposals, including only some of the nodes;
 - **mark diffs as reviewed** and highlight what is still left to look at;
-- assign a change that has no owner to a requirement.
+- assign a change that has no owner to a requirement;
+- **talk to Claude from the app** (next section).
+
+### Prompting from the app
+
+Once a project is open, the **Claude** tab is where you work: type the request there (Ctrl/Cmd+Enter sends) and the app runs Claude Code in the project folder, headless, streaming what it says and does into the tab. Each prompt continues the same conversation (`--resume`) until you click **New conversation**; the conversation survives restarts of the app.
+
+- Edits are accepted without asking (`--permission-mode acceptEdits`): trace's approval of the proposal is the gate for code changes, and hooks still block edits outside approved nodes.
+- trace's own MCP tools run without a question; none of them can approve anything.
+- Anything else that needs permission (a shell command, a fetch…) shows up in the tab with **Allow** and **Deny**; a reason typed before denying goes back to Claude. A question nobody answers in 10 minutes is denied.
+- When Claude proposes requirements, the tab shows a link to **Proposals**; once you approve, Claude carries on by itself in the same run.
+- **Stop** ends the run.
+
+It needs the `claude` CLI installed and signed in. The app finds it through your login shell (`$SHELL -lc`, so volta/nvm installs work); set `TRACE_CLAUDE` to a full path to override. For a WSL project opened from the Windows app, Claude runs inside the distro.
 
 ## Troubleshooting
 
@@ -272,6 +285,8 @@ The hooks **fail open** on purpose: a broken tracer must not stop your work, so 
 | `node_set_status` | marks `in_progress` or `done` |
 | `change_annotate` | assigns a change to a node, with a rationale |
 | `graph_get`, `changes_list` | read the graph and the changes |
+| `criterion_verify` | marks an acceptance criterion met, with the evidence |
+| `permission_prompt` | used by runs started from the app: forwards Claude's permission questions to you |
 
 There is no tool to approve, reject or review: that is yours alone.
 

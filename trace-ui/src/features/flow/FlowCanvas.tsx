@@ -24,7 +24,9 @@ export function FlowCanvas({ index, selectedId, showInactive, onlyUnreviewed, on
   const isDark = useIsDark();
   const projectId = index.graph.project_id;
   const [positions, setPositions] = useState<Positions>(() => loadPositions(projectId));
-  useEffect(() => setPositions(loadPositions(projectId)), [projectId]);
+  useEffect(() => {
+    setPositions(loadPositions(projectId));
+  }, [projectId]);
 
   const { nodes: laidOut, edges } = useMemo(() => {
     const flow = buildFlow(index, { showInactive, selectedId, onlyUnreviewed, onlySuspect, matches, orphansMatch });
@@ -51,7 +53,9 @@ export function FlowCanvas({ index, selectedId, showInactive, onlyUnreviewed, on
   // React Flow moves the node while dragging; the graph refreshes on every change, so keep a local copy and
   // persist where each node was dropped.
   const [nodes, setNodes] = useState<Node[]>(laidOut);
-  useEffect(() => setNodes(laidOut), [laidOut]);
+  useEffect(() => {
+    setNodes(laidOut);
+  }, [laidOut]);
   const onNodesChange = useCallback(
     // Only movement and measurement: selection is driven by the app (selectedId), not by React Flow.
     (changes: NodeChangeset<Node>) => {

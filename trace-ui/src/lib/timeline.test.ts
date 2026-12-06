@@ -17,7 +17,7 @@ const change = (id: string, m: number, session_id: string, node_id: string | nul
 });
 const graph = (over: Partial<ExportedGraph>): ExportedGraph => ({
   schema_version: 1, project_id: "p", exported_at: t(0), prompts: [], proposals: [], nodes: [], revisions: [], changes: [], sessions: [],
-  active_nodes: {}, hook_errors: [], events: [], ...over,
+  active_nodes: {}, hook_errors: [], events: [], permissions: [], ...over,
 });
 
 const g = graph({

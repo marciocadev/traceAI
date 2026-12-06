@@ -244,6 +244,8 @@ export const EventKind = z.enum([
   "reviewed",
   "ai_resumed",
   "criterion_verified",
+  "permission_requested",
+  "permission_decided",
 ]);
 export type EventKind = z.infer<typeof EventKind>;
 
@@ -259,6 +261,20 @@ export const GraphEvent = z.object({
 });
 export type GraphEvent = z.infer<typeof GraphEvent>;
 
+/** Claude asking to use a tool (a shell command, a fetch...) in a session started from the app; the user answers there. */
+export const GraphPermission = z.object({
+  id: z.number().int(),
+  session_id: z.string().nullable(),
+  tool_name: z.string(),
+  /** The tool's input as JSON text (e.g. {"command": "npm test"}). */
+  input: z.string(),
+  status: z.enum(["pending", "allowed", "denied", "expired"]),
+  message: z.string().nullable(),
+  created_at: z.string(),
+  decided_at: z.string().nullable(),
+});
+export type GraphPermission = z.infer<typeof GraphPermission>;
+
 export const ExportedGraph = z.object({
   schema_version: z.literal(SCHEMA_VERSION),
   project_id: z.string(),
@@ -272,5 +288,7 @@ export const ExportedGraph = z.object({
   active_nodes: z.record(z.string(), z.string()),
   hook_errors: z.array(GraphHookError),
   events: z.array(GraphEvent),
+  /** Questions still waiting for the user (decided ones are in `events`). */
+  permissions: z.array(GraphPermission).default([]),
 });
 export type ExportedGraph = z.infer<typeof ExportedGraph>;

@@ -8,6 +8,8 @@ import { NodeTable } from "./components/NodeTable";
 import { TimelinePanel } from "./components/TimelinePanel";
 import { OrphanDetail } from "./components/OrphanDetail";
 import { ProposalsPanel } from "./components/ProposalsPanel";
+import { ChatPanel } from "./components/ChatPanel";
+import { useChat } from "./hooks/useChat";
 import { headerChrome, ThemeSwitch } from "./components/WindowChrome";
 import { SessionsPanel } from "./components/SessionsPanel";
 import { Button, Empty, ErrorNote } from "./components/ui";
@@ -23,7 +25,7 @@ import { api } from "./lib/tauri";
 import type { ExportedGraph, GraphChange } from "./lib/types";
 import { basename, cx, errorMessage } from "./lib/util";
 
-type Tab = "detail" | "proposals" | "sessions" | "timeline" | "errors";
+type Tab = "chat" | "detail" | "proposals" | "sessions" | "timeline" | "errors";
 
 // Monaco is heavy: load it only when someone opens the code viewer.
 const CodeViewer = lazy(() => import("./features/viewer/CodeViewer"));
@@ -44,7 +46,9 @@ export function App() {
   // Demo mode only: ?select=R2&tab=proposals deep-links a view (handy for screenshots).
   const demoParams = api.isDemo() ? new URLSearchParams(window.location.search) : null;
   const [selectedId, setSelectedId] = useState<string | null>(demoParams?.get("select") ?? null);
-  const [tab, setTab] = useState<Tab>((demoParams?.get("tab") as Tab | null) ?? "detail");
+  // Once a project is open, the conversation with Claude is where work starts.
+  const [tab, setTab] = useState<Tab>((demoParams?.get("tab") as Tab | null) ?? (api.isDemo() ? "detail" : "chat"));
+  const chat = useChat(project ?? "none", !api.isDemo() && project !== null);
   const [showInactive, setShowInactive] = useState(false);
   const [onlyUnreviewed, setOnlyUnreviewed] = useState(false);
   const [onlySuspect, setOnlySuspect] = useState(false);
@@ -138,6 +142,7 @@ export function App() {
   const listed = listNodes(index, filter, sort, showInactive);
   const sessionIds = index.graph.sessions.map((s) => s.id);
   const pending = index.pendingProposals.length;
+  const askCount = index.graph.permissions.filter((p) => p.status === "pending").length;
   const hookErrors = index.graph.hook_errors;
   const activeTab: Tab = tab === "errors" && hookErrors.length === 0 ? "detail" : tab;
   const selectedNode = selectedId && selectedId !== ORPHAN_ID ? index.nodeById.get(selectedId) : undefined;
@@ -237,6 +242,7 @@ export function App() {
         <aside className="flex w-[460px] shrink-0 flex-col border-l border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
           <nav className="flex border-b border-zinc-200 text-sm dark:border-zinc-800" role="tablist">
             {([
+              ["chat", "Claude"],
               ["detail", "Detail"],
               ["proposals", "Proposals"],
               ["sessions", "Sessions"],
@@ -255,6 +261,7 @@ export function App() {
               >
                 {label}
                 {id === "errors" && <span className="ml-1.5 rounded-full bg-rose-600 px-1.5 text-[11px] font-semibold text-white">{hookErrors.length}</span>}
+                {id === "chat" && askCount > 0 && <span className="ml-1.5 rounded-full bg-fuchsia-600 px-1.5 text-[11px] font-semibold text-white">{askCount}</span>}
                 {id === "proposals" && pending > 0 && <span className="ml-1.5 rounded-full bg-amber-500 px-1.5 text-[11px] font-semibold text-white">{pending}</span>}
               </button>
             ))}
@@ -268,6 +275,20 @@ export function App() {
               ) : (
                 <Empty>Click a requirement in the graph to see what it asked for and the diff it generated.</Empty>
               ))}
+            {activeTab === "chat" && (
+              <ChatPanel
+                index={index}
+                items={chat.items}
+                sessionId={chat.sessionId}
+                running={chat.running}
+                demo={api.isDemo()}
+                onSend={(p) => void chat.send(p)}
+                onStop={chat.stop}
+                onReset={chat.reset}
+                onGoProposals={() => setTab("proposals")}
+                onAnswer={(id, allow, msg) => run(() => api.answerPermission(id, allow, msg))}
+              />
+            )}
             {activeTab === "proposals" && (
               <ProposalsPanel
                 index={index}

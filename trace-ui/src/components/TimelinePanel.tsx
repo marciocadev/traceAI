@@ -16,6 +16,8 @@ const DOT: Record<EntryKind, string> = {
   node_status: "bg-sky-500",
   criterion_marked: "bg-emerald-500",
   criterion_verified: "bg-teal-500",
+  permission_requested: "bg-fuchsia-400",
+  permission_decided: "bg-fuchsia-600",
   reviewed: "bg-emerald-500",
   change: "bg-amber-500",
   hook_error: "bg-rose-600",
