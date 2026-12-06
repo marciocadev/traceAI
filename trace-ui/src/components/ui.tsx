@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { KIND_LABEL, STATUS } from "../lib/status";
 import type { GraphNode } from "../lib/types";
 import { cx } from "../lib/util";
@@ -75,5 +75,48 @@ export function ErrorNote({ children }: { children: ReactNode }) {
     <p role="alert" className="rounded-md border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-200">
       {children}
     </p>
+  );
+}
+
+/** Toggles a review mark. `onToggle` resolves to an error message, or null on success. */
+export function ReviewButton({
+  reviewed,
+  onToggle,
+  labelOn = "Marcar revisado",
+  labelOff = "✓ Revisado",
+  className,
+}: {
+  reviewed: boolean;
+  onToggle: () => Promise<string | null>;
+  labelOn?: string;
+  labelOff?: string;
+  className?: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {error && <span role="alert" className="text-[11px] text-rose-600 dark:text-rose-300" title={error}>falhou</span>}
+      <button
+        type="button"
+        disabled={busy}
+        aria-pressed={reviewed}
+        title={reviewed ? "Clique para desfazer a revisão" : "Marcar este diff como revisado por você"}
+        onClick={async () => {
+          setBusy(true);
+          setError(await onToggle());
+          setBusy(false);
+        }}
+        className={cx(
+          "shrink-0 rounded-md border px-2 py-0.5 text-xs font-medium disabled:opacity-50",
+          reviewed
+            ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-300"
+            : "border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800",
+          className,
+        )}
+      >
+        {reviewed ? labelOff : labelOn}
+      </button>
+    </span>
   );
 }

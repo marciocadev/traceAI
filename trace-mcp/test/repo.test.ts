@@ -423,3 +423,76 @@ describe("node scope", () => {
     expect(repo.getNode("R1")?.scope).toEqual([]);
   });
 });
+
+describe("review marks", () => {
+  const edit = (file: string, nodeId?: string) =>
+    repo.recordChange({ sessionId: "A", tool: "Edit", file, operation: "modify", patch: "-a\n+b\n", nodeId });
+  const reviewedIds = () => repo.listChanges().filter((c) => c.reviewed_at).map((c) => c.id);
+
+  it("new changes start unreviewed", () => {
+    seedApproved();
+    expect(edit("a.ts", "R1").reviewed_at).toBeNull();
+  });
+
+  it("marks and unmarks, reporting only what actually changed", () => {
+    seedApproved();
+    const [a, b] = [edit("a.ts", "R1"), edit("b.ts", "R1")];
+    expect(repo.setReviewed([a.id], true)).toEqual({ updated: 1 });
+    expect(reviewedIds()).toEqual([a.id]);
+    expect(repo.setReviewed([a.id, b.id], true)).toEqual({ updated: 1 }); // a already was
+    expect(repo.setReviewed([a.id], false)).toEqual({ updated: 1 });
+    expect(reviewedIds()).toEqual([b.id]);
+    expect(repo.setReviewed([a.id], false)).toEqual({ updated: 0 });
+  });
+
+  it("keeps the original timestamp when marked twice", () => {
+    seedApproved();
+    const a = edit("a.ts", "R1");
+    repo.setReviewed([a.id], true);
+    const first = repo.listChanges()[0]!.reviewed_at;
+    repo.setReviewed([a.id], true);
+    expect(repo.listChanges()[0]!.reviewed_at).toBe(first);
+  });
+
+  it("is all-or-nothing: one unknown id aborts everything", () => {
+    seedApproved();
+    const a = edit("a.ts", "R1");
+    expect(code(() => repo.setReviewed([a.id, "C999"], true))).toBe("not_found");
+    expect(reviewedIds()).toEqual([]);
+    expect(code(() => repo.setReviewed([], true))).toBe("invalid_input");
+  });
+
+  it("reviewNode marks only that node's pending changes", () => {
+    seedApproved();
+    const a = edit("a.ts", "R1");
+    const b = edit("b.ts", "R1");
+    const c = edit("c.ts", "R2");
+    repo.setReviewed([a.id], true);
+    expect(repo.reviewNode("R1")).toEqual({ updated: 1 });
+    expect(reviewedIds()).toEqual([a.id, b.id]);
+    expect(repo.reviewNode("R1")).toEqual({ updated: 0 });
+    expect(repo.listChanges({ nodeId: "R2" })[0]!.reviewed_at).toBeNull();
+    expect(c.id).toBeTruthy();
+    expect(code(() => repo.reviewNode("R99"))).toBe("not_found");
+  });
+
+  it("a new change after a review leaves the node with pending work again", () => {
+    seedApproved();
+    edit("a.ts", "R1");
+    repo.reviewNode("R1");
+    expect(repo.listChanges({ nodeId: "R1" }).every((c) => c.reviewed_at)).toBe(true);
+    edit("a.ts", "R1");
+    const mine = repo.listChanges({ nodeId: "R1" });
+    expect(mine.filter((c) => c.reviewed_at)).toHaveLength(1);
+    expect(mine.filter((c) => !c.reviewed_at)).toHaveLength(1);
+  });
+
+  it("the mark survives re-attribution and reaches the export", () => {
+    seedApproved();
+    const c = edit("a.ts");
+    repo.setReviewed([c.id], true);
+    repo.annotateChange(c.id, "R2");
+    expect(repo.exportGraph().changes[0]).toMatchObject({ node_id: "R2" });
+    expect(repo.exportGraph().changes[0]!.reviewed_at).not.toBeNull();
+  });
+});

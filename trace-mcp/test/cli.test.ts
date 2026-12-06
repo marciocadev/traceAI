@@ -79,6 +79,42 @@ describe("trace CLI", () => {
     expect(lines.find((l) => l.includes("src/auth/a.ts"))).not.toContain("fora do escopo");
   });
 
+  describe("review", () => {
+    beforeEach(() => {
+      trace(["approve", "PR1"]);
+      for (const f of ["a.ts", "b.ts", "c.ts"]) {
+        repo.recordChange({ sessionId: "A", tool: "Edit", file: f, operation: "modify", patch: "x", nodeId: f === "c.ts" ? "R2" : "R1" });
+      }
+    });
+
+    it("marks changes, accepts comma lists, and --undo clears", () => {
+      expect(trace(["review", "C1,C2"])).toBe(0);
+      expect(out).toContain("2 change(s) marked as reviewed");
+      expect(repo.listChanges().map((c) => !!c.reviewed_at)).toEqual([true, true, false]);
+      expect(trace(["review", "C1", "--undo"])).toBe(0);
+      expect(repo.listChanges().map((c) => !!c.reviewed_at)).toEqual([false, true, false]);
+      trace(["changes"]);
+      expect(out.split("\n").find((l) => l.includes("b.ts"))).toContain("✓ revisada");
+    });
+
+    it("reviews a whole node with --node", () => {
+      expect(trace(["review", "--node", "R1"])).toBe(0);
+      expect(repo.listChanges().map((c) => !!c.reviewed_at)).toEqual([true, true, false]);
+    });
+
+    it("refuses without a terminal (the AI's shell has none)", () => {
+      expect(trace(["review", "C1"], false)).toBe(3);
+      expect(err).toMatch(/without a terminal/);
+      expect(repo.listChanges().some((c) => c.reviewed_at)).toBe(false);
+    });
+
+    it("reports bad usage and unknown ids", () => {
+      expect(trace(["review"])).toBe(2);
+      expect(trace(["review", "C99"])).toBe(1);
+      expect(err).toMatch(/not_found/);
+    });
+  });
+
   it("lists nodes, changes, sessions and exports JSON", () => {
     trace(["approve", "PR1"]);
     repo.activate("A", "R1");

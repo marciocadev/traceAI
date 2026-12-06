@@ -13,6 +13,11 @@ export const BridgeRequest = z.discriminatedUnion("op", [
   z.object({ op: z.literal("approve"), args: z.object({ proposalId: z.string().min(1), nodeIds: Ids }) }),
   z.object({ op: z.literal("reject"), args: z.object({ proposalId: z.string().min(1), nodeIds: Ids }) }),
   z.object({
+    op: z.literal("review"),
+    args: z.object({ changeIds: z.array(z.string().min(1)).min(1).max(500), reviewed: z.boolean() }),
+  }),
+  z.object({ op: z.literal("review_node"), args: z.object({ nodeId: z.string().min(1) }) }),
+  z.object({
     op: z.literal("assign_change"),
     args: z.object({ changeId: z.string().min(1), nodeId: z.string().min(1), rationale: z.string().max(1000).optional() }),
   }),
@@ -36,6 +41,12 @@ export function runBridge(repo: TraceRepo, raw: unknown): BridgeResponse {
         break;
       case "reject":
         repo.rejectProposal(req.args.proposalId, { nodeIds: req.args.nodeIds });
+        break;
+      case "review":
+        repo.setReviewed(req.args.changeIds, req.args.reviewed);
+        break;
+      case "review_node":
+        repo.reviewNode(req.args.nodeId);
         break;
       case "assign_change":
         repo.annotateChange(req.args.changeId, req.args.nodeId, req.args.rationale ?? "Atribuído manualmente pelo usuário");

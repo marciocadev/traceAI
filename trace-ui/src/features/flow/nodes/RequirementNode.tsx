@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
-import type { RequirementData } from "../../../lib/graph";
+import { reviewState, type RequirementData } from "../../../lib/graph";
 import { STATUS } from "../../../lib/status";
 import { cx } from "../../../lib/util";
 import { KindTag, StatusBadge } from "../../../components/ui";
@@ -8,8 +8,9 @@ import { KindTag, StatusBadge } from "../../../components/ui";
 export type RequirementFlowNode = Node<RequirementData, "requirement">;
 
 function RequirementNode({ data, selected }: NodeProps<RequirementFlowNode>) {
-  const { node, stats, sessions } = data;
+  const { node, stats, sessions, dimmed } = data;
   const style = STATUS[node.status];
+  const review = reviewState(stats);
   return (
     <div
       className={cx(
@@ -18,6 +19,7 @@ function RequirementNode({ data, selected }: NodeProps<RequirementFlowNode>) {
         node.kind === "implicit" && "bg-[repeating-linear-gradient(135deg,transparent_0_8px,rgb(0_0_0/0.03)_8px_16px)]",
         selected && "ring-3 ring-indigo-500/40",
         style.inactive && "opacity-60",
+        dimmed && "opacity-30",
       )}
     >
       <Handle type="target" position={Position.Left} className="size-2.5! border-0! bg-zinc-400!" />
@@ -25,8 +27,21 @@ function RequirementNode({ data, selected }: NodeProps<RequirementFlowNode>) {
         <span className="font-mono text-xs font-bold text-zinc-500 dark:text-zinc-400">{node.id}</span>
         <StatusBadge status={node.status} />
         <KindTag kind={node.kind} />
+        {review !== "none" && (
+          <span
+            title={`${stats.reviewed} de ${stats.changes} diffs revisados`}
+            className={cx(
+              "ml-auto rounded px-1.5 font-mono text-[10px] font-semibold",
+              review === "done"
+                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300"
+                : "bg-amber-100 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300",
+            )}
+          >
+            {review === "done" ? "✓ " : ""}{stats.reviewed}/{stats.changes}
+          </span>
+        )}
         {sessions.length > 0 && (
-          <span title={`Sessão ativa: ${sessions.join(", ")}`} className="ml-auto flex items-center gap-1 text-[10px] text-indigo-600 dark:text-indigo-300">
+          <span title={`Sessão ativa: ${sessions.join(", ")}`} className={cx("flex items-center gap-1 text-[10px] text-indigo-600 dark:text-indigo-300", review === "none" && "ml-auto")}>
             <span className="size-2 animate-pulse rounded-full bg-indigo-500" />
             {sessions.length > 1 ? sessions.length : ""}
           </span>

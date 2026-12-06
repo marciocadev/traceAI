@@ -156,6 +156,7 @@ export class TraceRepo {
       rationale: (r["rationale"] as string | null) ?? null,
       ts: r["ts"] as string,
       out_of_scope: Boolean(r["out_of_scope"]),
+      reviewed_at: (r["reviewed_at"] as string | null) ?? null,
       has_content: Boolean(r["has_content"]),
       content_skipped: ((r["content_skipped"] as string | null) ?? null) as ContentSkipped | null,
     };
@@ -764,6 +765,43 @@ export class TraceRepo {
       out[id] = { before: side("before"), after: side("after") };
     }
     return out;
+  }
+
+  // ------------------------------------------------------------------ review
+
+  /**
+   * Human-only. Marks changes as reviewed (or clears the mark). All-or-nothing: an unknown id aborts the
+   * whole call. Marking an already reviewed change keeps its original timestamp. Returns how many changed.
+   */
+  setReviewed(changeIds: string[], reviewed: boolean): { updated: number } {
+    return tx(this.db, () => this.applyReviewed(changeIds, reviewed));
+  }
+
+  /** Human-only. Marks every still-unreviewed change of `nodeId` as reviewed. */
+  reviewNode(nodeId: string): { updated: number } {
+    return tx(this.db, () => {
+      this.requireNode(nodeId);
+      const pending = this.all("SELECT id FROM changes WHERE node_id = ? AND reviewed_at IS NULL", nodeId).map((r) => r["id"] as string);
+      return pending.length ? this.applyReviewed(pending, true) : { updated: 0 };
+    });
+  }
+
+  /** Must run inside a transaction (SQLite has no nested ones). */
+  private applyReviewed(changeIds: string[], reviewed: boolean): { updated: number } {
+    const ids = [...new Set(changeIds)];
+    if (ids.length === 0) throw new TraceError("invalid_input", "No changes given");
+    for (const id of ids) {
+      if (!this.get("SELECT id FROM changes WHERE id = ?", id)) throw new TraceError("not_found", `Change ${id} does not exist`);
+    }
+    const ts = this.now();
+    let updated = 0;
+    for (const id of ids) {
+      const isReviewed = this.get("SELECT reviewed_at FROM changes WHERE id = ?", id)!["reviewed_at"] !== null;
+      if (isReviewed === reviewed) continue;
+      this.run("UPDATE changes SET reviewed_at = ? WHERE id = ?", reviewed ? ts : null, id);
+      updated++;
+    }
+    return { updated };
   }
 
   /** The model claims a captured change for a node (or explains it). Makes it "declared". */

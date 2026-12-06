@@ -28,7 +28,9 @@ const ContentResponse = z.union([
 type Request =
   | { op: "export" }
   | { op: "approve" | "reject"; args: { proposalId: string; nodeIds?: string[] } }
-  | { op: "assign_change"; args: { changeId: string; nodeId: string; rationale?: string } };
+  | { op: "assign_change"; args: { changeId: string; nodeId: string; rationale?: string } }
+  | { op: "review"; args: { changeIds: string[]; reviewed: boolean } }
+  | { op: "review_node"; args: { nodeId: string } };
 
 async function call(request: Request): Promise<ExportedGraph> {
   if (!isTauri()) {
@@ -69,6 +71,8 @@ export const api = {
   approve: (proposalId: string, nodeIds?: string[]) => call({ op: "approve", args: { proposalId, nodeIds } }),
   reject: (proposalId: string, nodeIds?: string[]) => call({ op: "reject", args: { proposalId, nodeIds } }),
   changeContents: callContents,
+  review: (changeIds: string[], reviewed: boolean) => call({ op: "review", args: { changeIds, reviewed } }),
+  reviewNode: (nodeId: string) => call({ op: "review_node", args: { nodeId } }),
   assignChange: (changeId: string, nodeId: string) => call({ op: "assign_change", args: { changeId, nodeId } }),
 
   /** Fires when the database changes on disk (the Rust side polls the SQLite files). */

@@ -9,7 +9,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter, State};
 
 /// Operations the UI may ask the bridge for. Anything else is refused before spawning a process.
-const ALLOWED_OPS: [&str; 5] = ["export", "approve", "reject", "assign_change", "change_content"];
+const ALLOWED_OPS: [&str; 7] = ["export", "approve", "reject", "assign_change", "change_content", "review", "review_node"];
 
 #[derive(Debug, thiserror::Error)]
 enum Error {

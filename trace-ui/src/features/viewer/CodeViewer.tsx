@@ -1,7 +1,7 @@
 import { DiffEditor } from "@monaco-editor/react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DiffView } from "../../components/DiffView";
-import { Button } from "../../components/ui";
+import { Button, ReviewButton } from "../../components/ui";
 import { countDiff } from "../../lib/diff";
 import type { ChangeContent, GraphChange } from "../../lib/types";
 import { buildViewItems, resolveSides, type ViewItem } from "../../lib/viewer";
@@ -16,6 +16,8 @@ export interface CodeViewerProps {
   allChanges: GraphChange[];
   initialChangeId: string;
   loadContents: (ids: string[]) => Promise<Record<string, ChangeContent>>;
+  /** Marks/unmarks diffs as reviewed; resolves to an error message or null. */
+  onReview: (ids: string[], reviewed: boolean) => Promise<string | null>;
   onClose: () => void;
 }
 
@@ -35,7 +37,7 @@ const SKIP_REASON = {
   sensitive: "arquivo sensível (credenciais ou chaves): o conteúdo nunca é guardado",
 } as const;
 
-export default function CodeViewer({ title, changes, allChanges, initialChangeId, loadContents, onClose }: CodeViewerProps) {
+export default function CodeViewer({ title, changes, allChanges, initialChangeId, loadContents, onReview, onClose }: CodeViewerProps) {
   const groups = useMemo(() => buildViewItems(changes, allChanges), [changes, allChanges]);
   const items = useMemo(() => groups.flatMap((g) => g.items), [groups]);
   const byId = useMemo(() => new Map(changes.map((c) => [c.id, c])), [changes]);
@@ -74,6 +76,9 @@ export default function CodeViewer({ title, changes, allChanges, initialChangeId
   const sides = item?.available ? resolveSides(item, cache) : null;
   const single = item?.kind === "change" ? byId.get(item.key) : undefined;
 
+  // An accumulated entry covers several diffs: it counts as reviewed only when all of them are.
+  const isReviewed = useCallback((i: ViewItem) => i.allIds.every((id) => byId.get(id)?.reviewed_at), [byId]);
+
   const label = useCallback((i: ViewItem) => {
     if (i.kind === "accumulated") return `Tudo neste arquivo (${i.count} mudanças)`;
     const c = byId.get(i.key)!;
@@ -87,6 +92,14 @@ export default function CodeViewer({ title, changes, allChanges, initialChangeId
         <h2 className="truncate text-sm font-semibold">{title}</h2>
         {item && <span className="truncate font-mono text-xs text-zinc-500" title={item.file}>{item.file}</span>}
         <div className="ml-auto flex items-center gap-2">
+          {item && (
+            <ReviewButton
+              key={item.key}
+              reviewed={!!isReviewed(item)}
+              labelOn={item.kind === "accumulated" ? `Marcar ${item.count} como revisados` : "Marcar como revisado"}
+              onToggle={() => onReview(item.allIds, !isReviewed(item))}
+            />
+          )}
           <Button onClick={() => setInline((v) => !v)} className="py-1 text-xs">{inline ? "Lado a lado" : "Em linha"}</Button>
           <Button ref={closeRef} onClick={onClose} className="py-1 text-xs" aria-label="Fechar visualizador">Fechar (Esc)</Button>
         </div>
@@ -109,6 +122,7 @@ export default function CodeViewer({ title, changes, allChanges, initialChangeId
                     !i.available && "opacity-60",
                   )}
                 >
+                  {isReviewed(i) && <span className="mr-1 text-emerald-600 dark:text-emerald-400" title="Revisado">✓</span>}
                   {label(i)}
                   {!i.available && <span className="ml-1" title="Conteúdo completo não guardado">·</span>}
                 </button>

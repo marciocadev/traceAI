@@ -6,6 +6,7 @@ import { ChangeCard } from "./DiffView";
 import { Button, Empty, ErrorNote } from "./ui";
 
 interface Props {
+  onReview: (changeId: string, reviewed: boolean) => Promise<string | null>;
   index: GraphIndex;
   onAssign: (changeId: string, nodeId: string) => Promise<string | null>;
   onOpenViewer: (changes: GraphChange[], changeId: string, title: string) => void;
@@ -45,7 +46,7 @@ function AssignRow({ change, index, onAssign }: { change: GraphChange; index: Gr
   );
 }
 
-export function OrphanDetail({ index, onAssign, onOpenViewer }: Props) {
+export function OrphanDetail({ index, onAssign, onOpenViewer, onReview }: Props) {
   const changes = [...index.orphanChanges].reverse();
   return (
     <div className="space-y-4">
@@ -64,6 +65,7 @@ export function OrphanDetail({ index, onAssign, onOpenViewer }: Props) {
               key={c.id}
               change={c}
               defaultOpen={i === 0}
+              onReview={onReview}
               onOpenEditor={(id) => onOpenViewer(changes, id, "Mudanças sem requisito")}
               footer={<AssignRow change={c} index={index} onAssign={onAssign} />}
             />

@@ -21,7 +21,8 @@ const CodeViewer = lazy(() => import("./features/viewer/CodeViewer"));
 
 interface ViewerState {
   title: string;
-  changes: GraphChange[];
+  /** Ids, not objects: the viewer re-reads them from the live graph so review marks show up at once. */
+  changeIds: string[];
   initialChangeId: string;
 }
 
@@ -35,15 +36,16 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(demoParams?.get("select") ?? null);
   const [tab, setTab] = useState<Tab>((demoParams?.get("tab") as Tab | null) ?? "detail");
   const [showInactive, setShowInactive] = useState(false);
+  const [onlyUnreviewed, setOnlyUnreviewed] = useState(false);
   const [viewer, setViewer] = useState<ViewerState | null>(() => {
     const id = demoParams?.get("viewer"); // demo mode only: ?viewer=C3 opens the code viewer on that change
     const change = id ? demoGraph.changes.find((c) => c.id === id) : undefined;
     return change
-      ? { title: change.node_id ?? "Mudanças sem requisito", initialChangeId: change.id, changes: demoGraph.changes.filter((c) => c.node_id === change.node_id) }
+      ? { title: change.node_id ?? "Mudanças sem requisito", initialChangeId: change.id, changeIds: demoGraph.changes.filter((c) => c.node_id === change.node_id).map((c) => c.id) }
       : null;
   });
   const openViewer = useCallback(
-    (changes: GraphChange[], initialChangeId: string, title: string) => setViewer({ changes, initialChangeId, title }),
+    (changes: GraphChange[], initialChangeId: string, title: string) => setViewer({ changeIds: changes.map((c) => c.id), initialChangeId, title }),
     [],
   );
   const closeViewer = useCallback(() => setViewer(null), []);
@@ -65,6 +67,10 @@ export function App() {
     },
     [adopt],
   );
+
+  const reviewChange = useCallback((id: string, reviewed: boolean) => run(() => api.review([id], reviewed)), [run]);
+  const reviewMany = useCallback((ids: string[], reviewed: boolean) => run(() => api.review(ids, reviewed)), [run]);
+  const reviewNode = useCallback((nodeId: string) => run(() => api.reviewNode(nodeId)), [run]);
 
   if (loading) return <Shell><p className="m-auto text-sm text-zinc-500">Carregando…</p></Shell>;
 
@@ -109,6 +115,14 @@ export function App() {
           >
             {counts.orphans ? `⚠ ${counts.orphans} sem requisito` : "✓ nada sem requisito"}
           </button>
+          {counts.changes > 0 && (
+            <span
+              className={cx("rounded-full px-2 py-0.5 font-medium", counts.unreviewed ? "bg-sky-100 text-sky-800 dark:bg-sky-400/15 dark:text-sky-300" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300")}
+              title="Diffs que você ainda não marcou como revisados"
+            >
+              {counts.unreviewed ? `${counts.unreviewed} de ${counts.changes} a revisar` : "✓ tudo revisado"}
+            </span>
+          )}
           {counts.outOfScope > 0 && (
             <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-400/15 dark:text-amber-300" title="Mudanças fora do escopo declarado do nó">
               ⚠ {counts.outOfScope} fora do escopo
@@ -123,7 +137,7 @@ export function App() {
       <div className="flex min-h-0 flex-1">
         <main className="min-w-0 flex-1">
           <ReactFlowProvider>
-            <FlowCanvas index={index} selectedId={effectiveSelected} showInactive={showInactive} onSelect={select} onToggleInactive={setShowInactive} />
+            <FlowCanvas index={index} selectedId={effectiveSelected} showInactive={showInactive} onlyUnreviewed={onlyUnreviewed} onSelect={select} onToggleInactive={setShowInactive} onToggleUnreviewed={setOnlyUnreviewed} />
           </ReactFlowProvider>
         </main>
 
@@ -152,9 +166,9 @@ export function App() {
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
             {tab === "detail" &&
               (effectiveSelected === ORPHAN_ID ? (
-                <OrphanDetail index={index} onAssign={(c, n) => run(() => api.assignChange(c, n))} onOpenViewer={openViewer} />
+                <OrphanDetail index={index} onAssign={(c, n) => run(() => api.assignChange(c, n))} onReview={reviewChange} onOpenViewer={openViewer} />
               ) : selectedNode ? (
-                <NodeDetail node={selectedNode} index={index} onSelect={select} onGoProposals={() => setTab("proposals")} onOpenViewer={openViewer} />
+                <NodeDetail node={selectedNode} index={index} onSelect={select} onGoProposals={() => setTab("proposals")} onOpenViewer={openViewer} onReview={reviewChange} onReviewNode={reviewNode} />
               ) : (
                 <Empty>Clique num requisito do grafo para ver o que ele pediu e o diff que gerou.</Empty>
               ))}
@@ -175,10 +189,11 @@ export function App() {
         <Suspense fallback={<div className="fixed inset-0 z-50 grid place-items-center bg-white/80 text-sm dark:bg-zinc-950/80">Carregando editor…</div>}>
           <CodeViewer
             title={viewer.title}
-            changes={viewer.changes}
+            changes={viewer.changeIds.flatMap((id) => index.changeById.get(id) ?? [])}
             allChanges={index.graph.changes}
             initialChangeId={viewer.initialChangeId}
             loadContents={api.changeContents}
+            onReview={reviewMany}
             onClose={closeViewer}
           />
         </Suspense>

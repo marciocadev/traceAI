@@ -115,6 +115,10 @@ const MIGRATIONS: string[] = [
   ALTER TABLE node_revisions ADD COLUMN scope TEXT;
   ALTER TABLE changes ADD COLUMN out_of_scope INTEGER NOT NULL DEFAULT 0;
   `,
+  // v5: the user's review mark per change (NULL = not reviewed yet)
+  `
+  ALTER TABLE changes ADD COLUMN reviewed_at TEXT;
+  `,
 ];
 
 export function openDb(path: string): DatabaseSync {

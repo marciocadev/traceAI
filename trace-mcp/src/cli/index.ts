@@ -23,6 +23,8 @@ Usage: trace [--project <dir>] [--json] <command>
   nodes [--status <s>[,<s>]]         List requirement nodes
   changes [--node Rn] [--unattributed] [--patch]
                                      List captured code changes
+  review <Cn[,Cn...]> [--undo]       Mark changes as reviewed (or --undo)        (human, TTY only)
+  review --node <Rn>                 Mark every change of a node as reviewed     (human, TTY only)
   sessions                           Sessions and the node each one is working on
   export [--out <file>]              Full graph as JSON (stdout if no --out)
 `;
@@ -60,6 +62,7 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
       unattributed: { type: "boolean" },
       patch: { type: "boolean" },
       out: { type: "string" },
+      undo: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -146,6 +149,26 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
       return 0;
     }
 
+    case "review": {
+      if (!io.isTTY) {
+        io.err(
+          `Refusing to review without a terminal. Marking a diff as reviewed is your call, not the AI's: ` +
+            `run it yourself in a separate terminal (or use the UI).\n`,
+        );
+        return 3;
+      }
+      let result: { updated: number };
+      if (values.node) {
+        result = repo.reviewNode(values.node);
+      } else {
+        const ids = rest.flatMap((a) => a.split(",")).map((s) => s.trim()).filter(Boolean);
+        if (ids.length === 0) throw new UsageError("'review' needs change ids (e.g. C1,C2) or --node <Rn>");
+        result = repo.setReviewed(ids, !values.undo);
+      }
+      io.out(`${result.updated} change(s) ${values.undo ? "marked as not reviewed" : "marked as reviewed"}.\n`);
+      return 0;
+    }
+
     case "nodes": {
       const status = values.status
         ? values.status.split(",").map((s) => {
@@ -172,7 +195,7 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
           ? list
               .map(
                 (c) =>
-                  `${pad(c.id, 5)} ${pad(c.node_id ?? "-", 5)} ${pad(c.attribution, 12)} ${pad(c.tool, 9)} ${c.file}  [${c.session_id}]${c.out_of_scope ? "  ⚠ fora do escopo" : ""}` +
+                  `${pad(c.id, 5)} ${pad(c.node_id ?? "-", 5)} ${pad(c.attribution, 12)} ${pad(c.tool, 9)} ${c.file}  [${c.session_id}]${c.out_of_scope ? "  ⚠ fora do escopo" : ""}${c.reviewed_at ? "  ✓ revisada" : ""}` +
                   (values.patch ? `\n${c.patch}` : ""),
               )
               .join("\n") + "\n"

@@ -97,6 +97,9 @@ describe("PreToolUse gate", () => {
     expect(bash("sqlite3 .trace/graph.db 'update nodes set status=\"approved\"'")?.permissionDecision).toBe("deny");
     expect(bash("echo hi > .trace/x")?.permissionDecision).toBe("deny");
     expect(bash("echo '{\"op\":\"export\"}' | node dist/cli/bridge.js")?.permissionDecision).toBe("deny");
+    expect(bash("trace review C1,C2")?.permissionDecision).toBe("deny");
+    expect(bash("node dist/cli/main.js review --node R1")?.permissionDecision).toBe("deny");
+    expect(bash("git log --review-me")).toBeUndefined();
     expect(bash("npm test")).toBeUndefined();
     expect(bash("trace proposals")).toBeUndefined();
     expect(bash("cat .tracerc")).toBeUndefined();

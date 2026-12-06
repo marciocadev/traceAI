@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseDiff, countDiff } from "./diff";
-import { buildFlow, indexGraph, ORPHAN_ID, summarize } from "./graph";
+import { buildFlow, indexGraph, ORPHAN_ID, reviewState, summarize } from "./graph";
 import type { ExportedGraph, GraphChange, GraphNode } from "./types";
 
 const T = "2026-12-06T10:00:00Z";
@@ -10,7 +10,7 @@ const node = (id: string, status: GraphNode["status"], depends_on: string[] = []
 });
 const change = (id: string, node_id: string | null, patch = "@@ -1 +1 @@\n-a\n+b\n+c\n"): GraphChange => ({
   id, node_id, attribution: node_id ? "active" : "unattributed", session_id: "S", tool: "Edit", file: `f${id}.ts`,
-  operation: "modify", patch, before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: T, has_content: true, content_skipped: null, out_of_scope: false,
+  operation: "modify", patch, before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: T, has_content: true, content_skipped: null, out_of_scope: false, reviewed_at: null,
 });
 const graph = (over: Partial<ExportedGraph> = {}): ExportedGraph => ({
   schema_version: 1, project_id: "p", exported_at: T, prompts: [], proposals: [], nodes: [], revisions: [],
@@ -49,9 +49,31 @@ describe("indexGraph / buildFlow", () => {
   const idx = indexGraph(g);
 
   it("aggregates changes per node and isolates orphans", () => {
-    expect(idx.statsByNode.get("R2")).toEqual({ changes: 2, added: 4, removed: 2, files: 2, outOfScope: 0 });
+    expect(idx.statsByNode.get("R2")).toEqual({ changes: 2, added: 4, removed: 2, files: 2, outOfScope: 0, reviewed: 0 });
     expect(idx.orphanChanges.map((c) => c.id)).toEqual(["C4"]);
     expect(idx.dependents.get("R1")).toEqual(["R2"]);
+  });
+
+  it("tracks review progress per node, overall and in the flow filter", () => {
+    const done = { ...change("C1", "R1"), reviewed_at: T };
+    const idx2 = indexGraph(graph({
+      nodes: [node("R1", "in_progress"), node("R2", "approved")],
+      changes: [done, change("C2", "R1"), { ...change("C3", "R2"), reviewed_at: T }],
+    }));
+    expect(idx2.statsByNode.get("R1")).toMatchObject({ changes: 2, reviewed: 1 });
+    expect(summarize(idx2)).toMatchObject({ changes: 3, unreviewed: 1 });
+    expect(idx2.changeById.get("C2")?.id).toBe("C2");
+    const dim = (only: boolean) =>
+      Object.fromEntries(buildFlow(idx2, { showInactive: false, selectedId: null, onlyUnreviewed: only }).nodes.map((n) => [n.id, (n.data as { dimmed: boolean }).dimmed]));
+    expect(dim(false)).toMatchObject({ R1: false, R2: false });
+    expect(dim(true)).toMatchObject({ R1: false, R2: true }); // R2 has nothing left to review
+  });
+
+  it("classifies review state", () => {
+    expect(reviewState({ changes: 0, reviewed: 0 })).toBe("none");
+    expect(reviewState({ changes: 3, reviewed: 0 })).toBe("pending");
+    expect(reviewState({ changes: 3, reviewed: 2 })).toBe("partial");
+    expect(reviewState({ changes: 3, reviewed: 3 })).toBe("done");
   });
 
   it("counts out-of-scope changes per node and overall", () => {
@@ -92,6 +114,6 @@ describe("indexGraph / buildFlow", () => {
   });
 
   it("summarizes live nodes", () => {
-    expect(summarize(idx)).toEqual({ total: 3, inProgress: 1, done: 1, proposed: 1, orphans: 1, outOfScope: 0 });
+    expect(summarize(idx)).toEqual({ total: 3, inProgress: 1, done: 1, proposed: 1, orphans: 1, outOfScope: 0, unreviewed: 4, changes: 4 });
   });
 });
