@@ -7,13 +7,15 @@ interface Props {
   index: GraphIndex;
   selectedId: string | null;
   showInactive: boolean;
+  onlyUnreviewed: boolean;
   onSelect: (id: string | null) => void;
   onToggleInactive: (v: boolean) => void;
+  onToggleUnreviewed: (v: boolean) => void;
 }
 
-export function FlowCanvas({ index, selectedId, showInactive, onSelect, onToggleInactive }: Props) {
+export function FlowCanvas({ index, selectedId, showInactive, onlyUnreviewed, onSelect, onToggleInactive, onToggleUnreviewed }: Props) {
   const { nodes, edges } = useMemo(() => {
-    const flow = buildFlow(index, { showInactive, selectedId });
+    const flow = buildFlow(index, { showInactive, selectedId, onlyUnreviewed });
     const rfNodes = flow.nodes.map((n) => ({ ...n, draggable: false, connectable: false })) as Node[];
     const rfEdges: Edge[] = flow.edges.map((e) => ({
       id: e.id,
@@ -24,7 +26,7 @@ export function FlowCanvas({ index, selectedId, showInactive, onSelect, onToggle
       style: e.dashed ? { strokeDasharray: "6 4" } : undefined,
     }));
     return { nodes: rfNodes, edges: rfEdges };
-  }, [index, showInactive, selectedId]);
+  }, [index, showInactive, selectedId, onlyUnreviewed]);
 
   // `fitView` on init can run before the flex layout settles; refit whenever the set of visible nodes changes.
   const { fitView } = useReactFlow();
@@ -52,10 +54,17 @@ export function FlowCanvas({ index, selectedId, showInactive, onSelect, onToggle
       <Controls showInteractive={false} />
       <MiniMap pannable zoomable nodeStrokeWidth={3} nodeColor={(n) => (n.id === ORPHAN_ID ? "#f43f5e" : "#a1a1aa")} />
       <Panel position="top-left">
-        <label className="flex cursor-pointer items-center gap-2 rounded-md border border-zinc-200 bg-white/90 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90">
-          <input type="checkbox" checked={showInactive} onChange={(e) => onToggleInactive(e.target.checked)} />
-          Mostrar removidos e rejeitados
-        </label>
+        <div className="space-y-1">
+          {([
+            [showInactive, onToggleInactive, "Mostrar removidos e rejeitados"],
+            [onlyUnreviewed, onToggleUnreviewed, "Destacar só o que falta revisar"],
+          ] as const).map(([checked, toggle, label]) => (
+            <label key={label} className="flex cursor-pointer items-center gap-2 rounded-md border border-zinc-200 bg-white/90 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90">
+              <input type="checkbox" checked={checked} onChange={(e) => toggle(e.target.checked)} />
+              {label}
+            </label>
+          ))}
+        </div>
       </Panel>
     </ReactFlow>
   );

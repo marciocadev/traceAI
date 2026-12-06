@@ -3,6 +3,7 @@ import { parseDiff, countDiff } from "../lib/diff";
 import { ATTRIBUTION_LABEL } from "../lib/status";
 import type { GraphChange } from "../lib/types";
 import { cx, timeAgo } from "../lib/util";
+import { ReviewButton } from "./ui";
 
 const LINE = {
   add: "bg-emerald-50 text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-200",
@@ -42,6 +43,8 @@ interface ChangeCardProps {
   footer?: React.ReactNode;
   /** Opens the whole-file viewer on this change. */
   onOpenEditor?: (changeId: string) => void;
+  /** Marks/unmarks this change as reviewed; resolves to an error message or null. */
+  onReview?: (changeId: string, reviewed: boolean) => Promise<string | null>;
 }
 
 const NO_CONTENT = {
@@ -50,13 +53,14 @@ const NO_CONTENT = {
   sensitive: "arquivo sensível: conteúdo não guardado",
 } as const;
 
-export function ChangeCard({ change, defaultOpen = false, footer, onOpenEditor }: ChangeCardProps) {
+export function ChangeCard({ change, defaultOpen = false, footer, onOpenEditor, onReview }: ChangeCardProps) {
   const [open, setOpen] = useState(defaultOpen);
   const { added, removed } = countDiff(change.patch);
   const orphan = change.node_id === null;
   return (
     <article className={cx("rounded-lg border", orphan ? "border-rose-300 dark:border-rose-500/40" : change.out_of_scope ? "border-amber-300 dark:border-amber-500/40" : "border-zinc-200 dark:border-zinc-800")}>
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-start gap-2 px-3 py-2 text-left">
+      <div className="flex items-start gap-1 pr-2">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex min-w-0 flex-1 items-start gap-2 px-3 py-2 text-left">
         <span className="mt-0.5 text-zinc-400">{open ? "▾" : "▸"}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-mono text-xs font-medium" title={change.file}>{change.file}</span>
@@ -76,6 +80,17 @@ export function ChangeCard({ change, defaultOpen = false, footer, onOpenEditor }
           </span>
         </span>
       </button>
+      {onReview && (
+        <div className="pt-1.5">
+          <ReviewButton
+            reviewed={change.reviewed_at !== null}
+            onToggle={() => onReview(change.id, change.reviewed_at === null)}
+            labelOn="Revisar"
+            labelOff="✓ Revisado"
+          />
+        </div>
+      )}
+      </div>
       {open && (
         <div className="space-y-2 border-t border-zinc-200 p-2 dark:border-zinc-800">
           <div className="flex items-start justify-between gap-2">

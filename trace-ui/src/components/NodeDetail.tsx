@@ -2,7 +2,7 @@ import type { GraphIndex } from "../lib/graph";
 import type { GraphChange, GraphNode } from "../lib/types";
 import { ChangeCard } from "./DiffView";
 import { PromptQuote } from "./PromptQuote";
-import { Button, Empty, KindTag, NodeChip, Section, StatusBadge } from "./ui";
+import { Button, Empty, KindTag, NodeChip, ReviewButton, Section, StatusBadge } from "./ui";
 
 interface Props {
   node: GraphNode;
@@ -10,9 +10,11 @@ interface Props {
   onSelect: (id: string) => void;
   onGoProposals: () => void;
   onOpenViewer: (changes: GraphChange[], changeId: string, title: string) => void;
+  onReview: (changeId: string, reviewed: boolean) => Promise<string | null>;
+  onReviewNode: (nodeId: string) => Promise<string | null>;
 }
 
-export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer }: Props) {
+export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer, onReview, onReviewNode }: Props) {
   const changes = [...(index.changesByNode.get(node.id) ?? [])].reverse();
   const stats = index.statsByNode.get(node.id);
   const dependents = index.dependents.get(node.id) ?? [];
@@ -115,14 +117,30 @@ export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer 
 
       <Section
         title={`Mudanças geradas (${changes.length})`}
-        aside={stats && <span className="font-mono text-[11px] text-zinc-500">{stats.files} arq. · +{stats.added} −{stats.removed}</span>}
+        aside={
+          stats && (
+            <span className="flex items-center gap-2 font-mono text-[11px] text-zinc-500">
+              <span>{stats.files} arq. · +{stats.added} −{stats.removed}</span>
+              {stats.changes > 0 && (
+                <span className={stats.reviewed === stats.changes ? "text-emerald-600 dark:text-emerald-400" : "text-sky-700 dark:text-sky-300"}>
+                  {stats.reviewed} de {stats.changes} revisados
+                </span>
+              )}
+            </span>
+          )
+        }
       >
         {changes.length === 0 ? (
           <Empty>Este nó ainda não gerou nenhuma alteração de código.</Empty>
         ) : (
           <div className="space-y-2">
+            {stats && stats.reviewed < stats.changes && (
+              <div className="flex justify-end">
+                <ReviewButton reviewed={false} labelOn={`Revisar tudo (${stats.changes - stats.reviewed})`} onToggle={() => onReviewNode(node.id)} />
+              </div>
+            )}
             {changes.map((c, i) => (
-              <ChangeCard key={c.id} change={c} defaultOpen={i === 0} onOpenEditor={(id) => onOpenViewer(changes, id, `${node.id} · ${node.title}`)} />
+              <ChangeCard key={c.id} change={c} defaultOpen={i === 0} onReview={onReview} onOpenEditor={(id) => onOpenViewer(changes, id, `${node.id} · ${node.title}`)} />
             ))}
           </div>
         )}

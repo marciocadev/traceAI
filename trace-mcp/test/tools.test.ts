@@ -32,6 +32,8 @@ describe("MCP tools", () => {
       ["change_annotate", "changes_list", "graph_amend", "graph_create", "graph_get", "node_activate", "node_set_status"],
     );
     expect(names).not.toContain("node_approve");
+    // Approving and reviewing are the user's acts: no tool may expose them, under any name.
+    expect(names.filter((n) => /approv|review|reject/i.test(n))).toEqual([]);
     expect((await client.listResources()).resources.map((r) => r.uri)).toContain("graph://current");
   });
 

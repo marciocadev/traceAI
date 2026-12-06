@@ -14,11 +14,14 @@ export interface NodeStats {
   files: number;
   /** Changes outside the node's declared scope. */
   outOfScope: number;
+  /** Changes the user marked as reviewed. */
+  reviewed: number;
 }
 
 export interface GraphIndex {
   graph: ExportedGraph;
   nodeById: Map<string, GraphNode>;
+  changeById: Map<string, GraphChange>;
   changesByNode: Map<string, GraphChange[]>;
   orphanChanges: GraphChange[];
   statsByNode: Map<string, NodeStats>;
@@ -44,6 +47,7 @@ function statsOf(changes: GraphChange[]): NodeStats {
     removed,
     files: new Set(changes.map((c) => c.file)).size,
     outOfScope: changes.filter((c) => c.out_of_scope).length,
+    reviewed: changes.filter((c) => c.reviewed_at !== null).length,
   };
 }
 
@@ -78,6 +82,7 @@ export function indexGraph(graph: ExportedGraph): GraphIndex {
   return {
     graph,
     nodeById,
+    changeById: new Map(graph.changes.map((c) => [c.id, c])),
     changesByNode,
     orphanChanges,
     statsByNode,
@@ -95,9 +100,12 @@ export interface RequirementData extends Record<string, unknown> {
   node: GraphNode;
   stats: NodeStats;
   sessions: string[];
+  /** Review filter is on and this node has nothing left to review. */
+  dimmed: boolean;
 }
 export interface OrphanData extends Record<string, unknown> {
   stats: NodeStats;
+  dimmed: boolean;
 }
 
 export interface FlowNodeSpec {
@@ -115,12 +123,12 @@ export interface FlowEdgeSpec {
   dashed: boolean;
 }
 
-export const EMPTY_STATS: NodeStats = { changes: 0, added: 0, removed: 0, files: 0, outOfScope: 0 };
+export const EMPTY_STATS: NodeStats = { changes: 0, added: 0, removed: 0, files: 0, outOfScope: 0, reviewed: 0 };
 
 /** Lays the requirement DAG out left→right (dependencies on the left) plus the "no requirement" node below. */
 export function buildFlow(
   idx: GraphIndex,
-  opts: { showInactive: boolean; selectedId: string | null },
+  opts: { showInactive: boolean; selectedId: string | null; onlyUnreviewed?: boolean },
 ): { nodes: FlowNodeSpec[]; edges: FlowEdgeSpec[] } {
   const visible = idx.graph.nodes.filter((n) => opts.showInactive || !STATUS[n.status].inactive);
   const ids = new Set(visible.map((n) => n.id));
@@ -151,13 +159,14 @@ export function buildFlow(
   const nodes: FlowNodeSpec[] = visible.map((n) => {
     const p = g.node(n.id);
     const position = { x: p.x - NODE_W / 2, y: p.y - NODE_H / 2 };
+    const stats = idx.statsByNode.get(n.id) ?? EMPTY_STATS;
     maxY = Math.max(maxY, position.y + NODE_H);
     return {
       id: n.id,
       type: "requirement",
       position,
       selected: opts.selectedId === n.id,
-      data: { node: n, stats: idx.statsByNode.get(n.id) ?? EMPTY_STATS, sessions: idx.sessionsByNode.get(n.id) ?? [] },
+      data: { node: n, stats, sessions: idx.sessionsByNode.get(n.id) ?? [], dimmed: !!opts.onlyUnreviewed && stats.changes === stats.reviewed },
     };
   });
 
@@ -166,14 +175,14 @@ export function buildFlow(
     type: "orphan",
     position: { x: 8, y: visible.length ? maxY + 72 : 8 },
     selected: opts.selectedId === ORPHAN_ID,
-    data: { stats: idx.orphanStats },
+    data: { stats: idx.orphanStats, dimmed: !!opts.onlyUnreviewed && idx.orphanStats.changes === idx.orphanStats.reviewed },
   });
   return { nodes, edges };
 }
 
 // --------------------------------------------------------------- summary
 
-export function summarize(idx: GraphIndex): Record<"total" | "inProgress" | "done" | "proposed" | "orphans" | "outOfScope", number> {
+export function summarize(idx: GraphIndex): Record<"total" | "inProgress" | "done" | "proposed" | "orphans" | "outOfScope" | "unreviewed" | "changes", number> {
   const live = idx.graph.nodes.filter((n) => !STATUS[n.status].inactive);
   return {
     total: live.length,
@@ -182,5 +191,16 @@ export function summarize(idx: GraphIndex): Record<"total" | "inProgress" | "don
     proposed: live.filter((n) => n.status === "proposed").length,
     orphans: idx.orphanChanges.length,
     outOfScope: idx.graph.changes.filter((c) => c.out_of_scope).length,
+    unreviewed: idx.graph.changes.filter((c) => c.reviewed_at === null).length,
+    changes: idx.graph.changes.length,
   };
+}
+
+/** How far the user's review of a node's diffs has come. */
+export type ReviewState = "none" | "pending" | "partial" | "done";
+
+export function reviewState(stats: Pick<NodeStats, "changes" | "reviewed">): ReviewState {
+  if (stats.changes === 0) return "none";
+  if (stats.reviewed === stats.changes) return "done";
+  return stats.reviewed === 0 ? "pending" : "partial";
 }

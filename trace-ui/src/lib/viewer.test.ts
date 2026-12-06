@@ -5,7 +5,7 @@ import type { ChangeContent, GraphChange } from "./types";
 const ch = (id: string, file: string, has_content = true): GraphChange => ({
   id, node_id: "R1", attribution: "active", session_id: "S", tool: "Edit", file, operation: "modify", patch: "",
   before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: "2026-12-06T10:00:00Z",
-  has_content, content_skipped: has_content ? null : "binary", out_of_scope: false,
+  has_content, content_skipped: has_content ? null : "binary", out_of_scope: false, reviewed_at: null,
 });
 const side = (text: string | null) => ({ exists: text !== null, text, skipped: null });
 
@@ -15,7 +15,7 @@ describe("buildViewItems", () => {
     const groups = buildViewItems(set, set);
     expect(groups.map((g) => g.file)).toEqual(["a.ts", "b.ts"]);
     expect(groups[0]!.items.map((i) => i.key)).toEqual(["acc:a.ts", "C2", "C5"]);
-    expect(groups[0]!.items[0]).toMatchObject({ kind: "accumulated", changeIds: ["C2", "C5"], count: 2, interleaved: false });
+    expect(groups[0]!.items[0]).toMatchObject({ kind: "accumulated", changeIds: ["C2", "C5"], allIds: ["C2", "C5"], count: 2, interleaved: false });
     expect(groups[1]!.items.map((i) => i.key)).toEqual(["C10"]);
   });
 

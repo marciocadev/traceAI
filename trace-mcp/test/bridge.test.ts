@@ -43,6 +43,24 @@ describe("bridge", () => {
     expect(r.ok && r.data.changes[0]).toMatchObject({ node_id: "R3", out_of_scope: true });
   });
 
+  it("reviews changes and whole nodes through the bridge", () => {
+    runBridge(repo, { op: "approve", args: { proposalId: "PR1" } });
+    const [a, b] = ["a.ts", "b.ts"].map((file) =>
+      repo.recordChange({ sessionId: "A", tool: "Edit", file, operation: "modify", patch: "x", nodeId: "R1" }));
+    const one = runBridge(repo, { op: "review", args: { changeIds: [a!.id], reviewed: true } });
+    expect(one.ok && one.data.changes.map((c) => c.reviewed_at !== null)).toEqual([true, false]);
+    const all = runBridge(repo, { op: "review_node", args: { nodeId: "R1" } });
+    expect(all.ok && all.data.changes.every((c) => c.reviewed_at !== null)).toBe(true);
+    const undo = runBridge(repo, { op: "review", args: { changeIds: [b!.id], reviewed: false } });
+    expect(undo.ok && undo.data.changes.map((c) => c.reviewed_at !== null)).toEqual([true, false]);
+  });
+
+  it("surfaces review errors as data", () => {
+    expect(runBridge(repo, { op: "review", args: { changeIds: ["C9"], reviewed: true } })).toMatchObject({ ok: false, error: { code: "not_found" } });
+    expect(runBridge(repo, { op: "review", args: { changeIds: [], reviewed: true } })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    expect(runBridge(repo, { op: "review_node", args: { nodeId: "R42" } })).toMatchObject({ ok: false, error: { code: "not_found" } });
+  });
+
   it("rejects malformed requests and unknown ops", () => {
     expect(runBridge(repo, { op: "drop_tables" })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     expect(runBridge(repo, { op: "approve", args: {} })).toMatchObject({ ok: false });

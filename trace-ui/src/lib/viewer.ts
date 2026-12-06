@@ -7,6 +7,8 @@ export interface ViewItem {
   file: string;
   /** `change`: one id. `accumulated`: [first, last] by creation order. */
   changeIds: string[];
+  /** Every change id the entry covers (review marks apply to all of them). */
+  allIds: string[];
   count: number;
   /** Whole-file text was stored for every change this item needs. */
   available: boolean;
@@ -41,13 +43,14 @@ export function buildViewItems(changes: GraphChange[], all: GraphChange[]): View
         kind: "accumulated",
         file,
         changeIds: [first.id, last.id],
+        allIds: list.map((c) => c.id),
         count: list.length,
         available: first.has_content && last.has_content,
         interleaved: all.some((c) => c.file === file && !inSet.has(c.id) && seq(c.id) > seq(first.id) && seq(c.id) < seq(last.id)),
       });
     }
     for (const c of list) {
-      items.push({ key: c.id, kind: "change", file, changeIds: [c.id], count: 1, available: c.has_content, interleaved: false });
+      items.push({ key: c.id, kind: "change", file, changeIds: [c.id], allIds: [c.id], count: 1, available: c.has_content, interleaved: false });
     }
     return { file, items };
   });

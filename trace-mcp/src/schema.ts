@@ -153,6 +153,8 @@ export const GraphChange = z.object({
   content_skipped: ContentSkipped.nullable(),
   /** The change's node has a scope and this file is outside it. */
   out_of_scope: z.boolean(),
+  /** When the user marked this diff as reviewed; null = still to review. Only the UI/CLI can set it. */
+  reviewed_at: z.string().nullable(),
 });
 export type GraphChange = z.infer<typeof GraphChange>;
 

@@ -68,6 +68,9 @@ export function bashViolation(command: string): string | null {
   if (/\b(approve|reject)\s+PR\d+/i.test(command)) {
     return "Approving or rejecting proposals is reserved for the user. Ask them to run `trace approve` in their own terminal.";
   }
+  if (/\breview\s+(--node\b|C\d)/i.test(command)) {
+    return "Marking diffs as reviewed is reserved for the user. Ask them to run `trace review` in their own terminal or use the UI.";
+  }
   if (/cli[\\/]bridge(\.js)?\b/.test(command)) {
     return "The desktop bridge is the user's approval channel; it is not available from the AI's shell.";
   }
