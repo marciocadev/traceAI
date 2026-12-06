@@ -557,6 +557,27 @@ export class TraceRepo {
     });
   }
 
+  /**
+   * Human-only. Adds a dependency to a node of a pending proposal before it is approved (e.g. the app's
+   * "link to R2" on a proposal that changes R2's files without saying it builds on R2).
+   */
+  linkDependency(nodeId: string, dependsOn: string): GraphNode {
+    return tx(this.db, () => {
+      const node = this.requireNode(nodeId);
+      if (node.status !== "proposed") throw new TraceError("invalid_state", `${nodeId} is ${node.status}; only a node awaiting approval can be linked here`);
+      const dep = this.requireNode(dependsOn);
+      if (isTerminal(dep.status)) throw new TraceError("invalid_state", `${dependsOn} is ${dep.status}`);
+      if (nodeId === dependsOn) throw new TraceError("invalid_input", `${nodeId} cannot depend on itself`);
+      if (node.depends_on.includes(dependsOn)) return node;
+      const adj = this.currentAdjacency();
+      adj.get(nodeId)!.push(dependsOn);
+      this.assertAcyclic(adj);
+      this.run("INSERT INTO node_deps(node_id, depends_on_id) VALUES(?,?)", nodeId, dependsOn);
+      this.run("UPDATE nodes SET updated_at = ? WHERE id = ?", this.now(), nodeId);
+      return this.requireNode(nodeId);
+    });
+  }
+
   private requirePendingProposal(id: string): void {
     const p = this.get("SELECT status FROM proposals WHERE id = ?", id);
     if (!p) throw new TraceError("not_found", `Proposal ${id} does not exist`);

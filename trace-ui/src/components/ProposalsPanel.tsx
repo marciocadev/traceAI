@@ -14,6 +14,8 @@ interface CardProps {
   onSelect: (id: string) => void;
   onApprove: Decide;
   onReject: Decide;
+  /** Makes a proposed node depend on an existing one before approval. */
+  onLink: (nodeId: string, dependsOn: string) => Promise<string | null>;
 }
 
 function RevisionBody({ rev, index }: { rev: GraphRevision; index: GraphIndex }) {
@@ -38,7 +40,7 @@ function RevisionBody({ rev, index }: { rev: GraphRevision; index: GraphIndex })
   );
 }
 
-function ProposalCard({ proposal, index, onSelect, onApprove, onReject }: CardProps) {
+function ProposalCard({ proposal, index, onSelect, onApprove, onReject, onLink }: CardProps) {
   const prompt = index.graph.prompts.find((p) => p.id === proposal.prompt_id);
   const newNodes = index.graph.nodes.filter((n) => n.proposal_id === proposal.id && n.status === "proposed");
   const revisions = index.graph.revisions.filter((r) => r.proposal_id === proposal.id && r.state === "pending");
@@ -121,6 +123,26 @@ function ProposalCard({ proposal, index, onSelect, onApprove, onReject }: CardPr
                   n.scope.map((g) => <code key={g} className="mr-1 rounded bg-zinc-200 px-1 font-mono dark:bg-zinc-700">{g}</code>)
                 )}
               </p>
+              {index.overlaps
+                .filter((o) => o.to === n.id)
+                .map((o) => (
+                  <div key={o.from} className="flex flex-wrap items-center gap-1.5 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+                    <span>
+                      ⚠ touches files of <NodeChip id={o.from} node={index.nodeById.get(o.from)} onClick={onSelect} /> (
+                      <span className="font-mono">{o.files.join(", ")}</span>) but does not depend on it
+                    </span>
+                    <Button
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        setError(await onLink(n.id, o.from));
+                        setBusy(false);
+                      }}
+                    >
+                      Link to {o.from}
+                    </Button>
+                  </div>
+                ))}
               {n.depends_on.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1 text-xs text-zinc-500">
                   depends on {n.depends_on.map((d) => <NodeChip key={d} id={d} node={index.nodeById.get(d)} onClick={onSelect} />)}

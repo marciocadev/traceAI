@@ -28,7 +28,15 @@ export function FlowCanvas({ index, selectedId, showInactive, onlyUnreviewed, on
       target: e.target,
       animated: e.animated,
       markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
-      style: e.dashed ? { strokeDasharray: "6 4" } : undefined,
+      ...(e.kind === "overlap"
+        ? {
+            style: { strokeDasharray: "2 4", stroke: "#f59e0b", strokeWidth: 1.5 },
+            markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: "#f59e0b" },
+            label: "same files",
+            labelStyle: { fontSize: 10, fill: "#b45309" },
+            labelBgStyle: { fill: "#fffbeb" },
+          }
+        : { style: e.dashed ? { strokeDasharray: "6 4" } : undefined }),
     }));
     return { nodes: rfNodes, edges: rfEdges };
   }, [index, showInactive, selectedId, onlyUnreviewed, onlySuspect, matches, orphansMatch]);

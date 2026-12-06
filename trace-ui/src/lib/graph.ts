@@ -1,4 +1,5 @@
 import dagre from "@dagrejs/dagre";
+import { fileOverlaps, type Overlap } from "@trace/overlap";
 import { countDiff } from "./diff";
 import { STATUS } from "./status";
 import type { ExportedGraph, GraphChange, GraphNode, GraphProposal, GraphRevision } from "./types";
@@ -31,6 +32,8 @@ export interface GraphIndex {
   dependents: Map<string, string[]>;
   revisionsByNode: Map<string, GraphRevision[]>;
   pendingProposals: GraphProposal[];
+  /** Nodes touching the same files with no dependency between them (likely a missing link). */
+  overlaps: Overlap[];
 }
 
 function statsOf(changes: GraphChange[]): NodeStats {
@@ -91,6 +94,7 @@ export function indexGraph(graph: ExportedGraph): GraphIndex {
     dependents,
     revisionsByNode: groupBy(graph.revisions, (r) => r.node_id),
     pendingProposals: graph.proposals.filter((p) => p.status === "pending"),
+    overlaps: fileOverlaps(graph.nodes, graph.changes),
   };
 }
 
@@ -146,6 +150,10 @@ export interface FlowEdgeSpec {
   target: string;
   animated: boolean;
   dashed: boolean;
+  /** `overlap`: not a declared dependency, only "these two changed the same files". */
+  kind: "depends" | "overlap";
+  /** For overlap edges: the shared files, for a tooltip/label. */
+  files?: string[];
 }
 
 export const EMPTY_STATS: NodeStats = { changes: 0, added: 0, removed: 0, files: 0, outOfScope: 0, reviewed: 0 };
@@ -175,8 +183,14 @@ export function buildFlow(
         target: n.id,
         animated: n.status === "in_progress",
         dashed: n.status === "proposed" || depNode.status === "proposed",
+        kind: "depends",
       });
     }
+  }
+  for (const o of idx.overlaps) {
+    if (!ids.has(o.from) || !ids.has(o.to)) continue;
+    g.setEdge(o.from, o.to); // lay the later node out after the one it overlaps
+    edges.push({ id: `${o.from}~>${o.to}`, source: o.from, target: o.to, animated: false, dashed: true, kind: "overlap", files: o.files });
   }
   dagre.layout(g);
 

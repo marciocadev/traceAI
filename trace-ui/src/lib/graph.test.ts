@@ -135,6 +135,20 @@ describe("indexGraph / buildFlow", () => {
     expect(nodes.find((n) => n.id === "R2")?.selected).toBe(true);
   });
 
+  it("draws a 'same files' edge between nodes that changed the same file without depending on each other", () => {
+    const g2 = indexGraph(graph({
+      nodes: [node("R2", "done"), node("R6", "done"), node("R7", "done", ["R6"])],
+      changes: [{ ...change("C4", "R2"), file: "lambda/h.ts" }, { ...change("C10", "R6"), file: "lambda/h.ts" }, { ...change("C12", "R7"), file: "lambda/h.ts" }],
+    }));
+    expect(g2.overlaps).toEqual([
+      { from: "R2", to: "R6", files: ["lambda/h.ts"] },
+      { from: "R2", to: "R7", files: ["lambda/h.ts"] },
+    ]); // R6 -> R7 is a declared dependency: no overlap edge
+    const { edges } = buildFlow(g2, { showInactive: false, selectedId: null });
+    expect(edges.filter((e) => e.kind === "overlap").map((e) => e.id)).toEqual(["R2~>R6", "R2~>R7"]);
+    expect(edges.find((e) => e.id === "R6->R7")).toMatchObject({ kind: "depends" });
+  });
+
   it("drops edges to hidden nodes and survives an empty graph", () => {
     const only = indexGraph(graph({ nodes: [node("R1", "rejected"), node("R2", "approved", ["R1"])] }));
     expect(buildFlow(only, { showInactive: false, selectedId: null }).edges).toEqual([]);
