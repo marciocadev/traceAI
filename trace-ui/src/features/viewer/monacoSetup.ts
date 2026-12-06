@@ -3,25 +3,10 @@ import * as monaco from "monaco-editor";
 import editorWorker from "monaco-editor/editor/editor.worker?worker";
 
 // Bundle Monaco (no CDN: the CSP and offline use forbid it) and run everything on the base worker.
-// Language services (TS/JSON/CSS/HTML workers) are switched off below: this is a read-only viewer
-// for code that is out of its project context, so diagnostics would only produce false errors.
+// The language services (TS/JSON/CSS/HTML completion, diagnostics...) are not bundled at all: see
+// `slimMonaco` in vite.config.ts. This is a read-only viewer for code out of its project context, so they
+// would only produce false errors. Syntax highlighting (monarch definitions) is unaffected.
 self.MonacoEnvironment = { getWorker: () => new editorWorker() };
-
-type Configurable = { setModeConfiguration?: (c: Record<string, boolean>) => void };
-const OFF = {
-  completionItems: false, hovers: false, documentSymbols: false, definitions: false, references: false,
-  documentHighlights: false, rename: false, diagnostics: false, documentRangeFormattingEdits: false,
-  signatureHelp: false, onTypeFormattingEdits: false, codeActions: false, inlayHints: false,
-  documentFormattingEdits: false, colors: false, foldingRanges: false, selectionRanges: false, links: false,
-};
-const langs = monaco as unknown as Record<string, Record<string, Configurable>>;
-for (const [ns, key] of [
-  ["typescript", "typescriptDefaults"], ["typescript", "javascriptDefaults"],
-  ["json", "jsonDefaults"], ["css", "cssDefaults"], ["css", "scssDefaults"], ["css", "lessDefaults"],
-  ["html", "htmlDefaults"], ["html", "handlebarDefaults"], ["html", "razorDefaults"],
-] as const) {
-  langs[ns]?.[key]?.setModeConfiguration?.(OFF);
-}
 
 loader.config({ monaco });
 

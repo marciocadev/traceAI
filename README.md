@@ -271,6 +271,6 @@ Last verified with Claude Code **2.1.337**. This is not part of `npm test`, beca
 - By default the hooks **never block your work** if they fail (they fail open): an internal error lets the edit through. The failure is recorded and shown, and strict mode (`TRACE_STRICT=1`) blocks instead.
 - With several sessions editing at once, a shell-made change is credited to the session whose turn end saw it. When another session was open at the time it could have made the edit, the change is flagged **author unsure** (and names the other sessions); edits through `Edit`/`Write` are always exact.
 - Sensitive content (keys, credentials), binary files and files over 2 MB do not have their text stored, only the record of the change.
-- The app bundle is large because of the Monaco editor.
+- The app bundle is about 6 MB (it was 15 MB): Monaco is bundled without its language services (completion, diagnostics), which a read-only viewer does not need. Syntax highlighting is kept for all languages.
 
 What is planned lives in the [issues](https://github.com/marciocadev/traceAI/issues).
