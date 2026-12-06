@@ -116,6 +116,14 @@ export type ProposalInput = z.input<typeof ProposalInput>;
 
 // ---- Persisted / exported shapes ----
 
+/** One acceptance criterion. Only the user can set `met`; the model proposes the text. */
+export const Criterion = z.object({
+  text: z.string(),
+  met: z.boolean(),
+  met_at: z.string().nullable(),
+});
+export type Criterion = z.infer<typeof Criterion>;
+
 export const GraphNode = z.object({
   id: z.string(),
   title: z.string(),
@@ -123,7 +131,7 @@ export const GraphNode = z.object({
   kind: NodeKind,
   status: NodeStatus,
   depends_on: z.array(z.string()),
-  acceptance: z.array(z.string()),
+  acceptance: z.array(Criterion),
   scope: z.array(z.string()),
   prompt_id: z.string(),
   proposal_id: z.string(),

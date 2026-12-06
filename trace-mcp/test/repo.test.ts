@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { openDb } from "../src/store/db.js";
 import { TraceError, TraceRepo } from "../src/store/repo.js";
@@ -145,7 +148,7 @@ describe("amendments (updates and drops)", () => {
       { node_id: "R1", title: "User model v2", acceptance: ["has unique email"] } ] });
     expect(repo.getNode("R1")?.title).toBe("User model");
     repo.approveProposal(p.proposal_id);
-    expect(repo.getNode("R1")).toMatchObject({ title: "User model v2", acceptance: ["has unique email"] });
+    expect(repo.getNode("R1")).toMatchObject({ title: "User model v2", acceptance: [{ text: "has unique email", met: false, met_at: null }] });
     expect(repo.exportGraph().revisions[0]).toMatchObject({ state: "applied", action: "update" });
   });
 
@@ -494,5 +497,116 @@ describe("review marks", () => {
     repo.annotateChange(c.id, "R2");
     expect(repo.exportGraph().changes[0]).toMatchObject({ node_id: "R2" });
     expect(repo.exportGraph().changes[0]!.reviewed_at).not.toBeNull();
+  });
+});
+
+describe("acceptance criteria", () => {
+  const withCriteria = (opts: { criteriaMode?: "block" | "warn" } = {}) => {
+    repo = new TraceRepo(openDb(":memory:"), { projectId: "p", ...opts });
+    const p = repo.createProposal({
+      prompt_text: "login", session_id: S,
+      new_nodes: [{ ref: "a", title: "Login", acceptance: ["401 on wrong password", "token expires in 15 min"] }, { ref: "b", title: "Docs" }],
+    });
+    repo.approveProposal(p.proposal_id);
+  };
+
+  it("starts unmet", () => {
+    withCriteria();
+    expect(repo.getNode("R1")?.acceptance).toEqual([
+      { text: "401 on wrong password", met: false, met_at: null },
+      { text: "token expires in 15 min", met: false, met_at: null },
+    ]);
+  });
+
+  it("marks and unmarks one criterion, keeping the first timestamp", () => {
+    withCriteria();
+    const first = repo.setCriterion("R1", 0, true).acceptance[0]!;
+    expect(first).toMatchObject({ met: true });
+    expect(first.met_at).not.toBeNull();
+    expect(repo.setCriterion("R1", 0, true).acceptance[0]!.met_at).toBe(first.met_at);
+    expect(repo.getNode("R1")!.acceptance[1]!.met).toBe(false);
+    expect(repo.setCriterion("R1", 0, false).acceptance[0]).toEqual({ text: "401 on wrong password", met: false, met_at: null });
+  });
+
+  it("rejects unknown nodes, out-of-range indexes and frozen nodes", () => {
+    withCriteria();
+    expect(code(() => repo.setCriterion("R9", 0, true))).toBe("not_found");
+    expect(code(() => repo.setCriterion("R1", 2, true))).toBe("invalid_input");
+    expect(code(() => repo.setCriterion("R1", -1, true))).toBe("invalid_input");
+    expect(code(() => repo.setCriterion("R2", 0, true))).toBe("invalid_input"); // no criteria at all
+    repo.approveProposal(repo.createProposal({ prompt_text: "x", session_id: S, drops: [{ node_id: "R2", reason: "gone" }] }).proposal_id);
+    expect(code(() => repo.setCriterion("R2", 0, true))).toBe("invalid_state");
+  });
+
+  it("done is refused while criteria are unmet, naming them and who can fix it", () => {
+    withCriteria();
+    repo.setCriterion("R1", 1, true);
+    let msg = "";
+    try {
+      repo.setStatus("R1", "done");
+    } catch (e) {
+      msg = (e as Error).message;
+      expect((e as { code: string }).code).toBe("criteria_unmet");
+    }
+    expect(msg).toContain('[1] "401 on wrong password"');
+    expect(msg).not.toContain("token expires");
+    expect(msg).toContain("trace accept R1 1");
+    expect(repo.getNode("R1")!.status).toBe("approved");
+  });
+
+  it("done works once every criterion is met, and for nodes without criteria", () => {
+    withCriteria();
+    repo.setCriterion("R1", 0, true);
+    repo.setCriterion("R1", 1, true);
+    expect(repo.setStatus("R1", "done").status).toBe("done");
+    expect(repo.setStatus("R2", "done").status).toBe("done");
+  });
+
+  it("in_progress never needs criteria", () => {
+    withCriteria();
+    expect(repo.setStatus("R1", "in_progress").status).toBe("in_progress");
+  });
+
+  it("warn mode lets done through", () => {
+    withCriteria({ criteriaMode: "warn" });
+    expect(repo.setStatus("R1", "done").status).toBe("done");
+  });
+
+  it("an approved edit keeps the met state of unchanged criteria and resets new ones", () => {
+    withCriteria();
+    repo.setCriterion("R1", 0, true);
+    const p = repo.createProposal({
+      prompt_text: "tweak", session_id: S,
+      updates: [{ node_id: "R1", acceptance: ["401 on wrong password", "token expires in 10 min", "audit log"] }],
+    });
+    expect(repo.getNode("R1")!.acceptance.map((c) => c.met)).toEqual([true, false]); // nothing changes before approval
+    repo.approveProposal(p.proposal_id);
+    expect(repo.getNode("R1")!.acceptance.map((c) => [c.text, c.met])).toEqual([
+      ["401 on wrong password", true],
+      ["token expires in 10 min", false],
+      ["audit log", false],
+    ]);
+  });
+
+  it("migration v8 turns the old plain-string criteria into unmet ones", () => {
+    const dir = mkdtempSync(join(tmpdir(), "trace-mig-"));
+    try {
+      const file = join(dir, "graph.db");
+      const first = openDb(file);
+      const r = new TraceRepo(first, { projectId: "p" });
+      r.approveProposal(r.createProposal({ prompt_text: "x", session_id: S, new_nodes: [{ ref: "a", title: "A" }, { ref: "b", title: "B" }] }).proposal_id);
+      // Put the database back in its v7 shape: criteria as plain strings, version 7.
+      first.exec(`UPDATE nodes SET acceptance = '["first","second"]' WHERE id = 'R1'`);
+      first.exec("PRAGMA user_version = 7");
+      first.close();
+      const upgraded = new TraceRepo(openDb(file), { projectId: "p" });
+      expect(upgraded.getNode("R1")!.acceptance).toEqual([
+        { text: "first", met: false, met_at: null },
+        { text: "second", met: false, met_at: null },
+      ]);
+      expect(upgraded.getNode("R2")!.acceptance).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

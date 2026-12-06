@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { TraceError, type TraceRepo } from "../store/repo.js";
+import { TraceError, unmetCriteria, type TraceRepo } from "../store/repo.js";
 import { ModelSettableStatus, NodeStatus, ProposalInput, type GraphChange, type GraphNode } from "../schema.js";
 
 /** Used when the caller does not pass a session id (the MCP server cannot see Claude Code's). */
@@ -36,7 +36,12 @@ const PROPOSAL_NOTE =
   "which proposal awaits approval; do not edit code yet.";
 
 function summarizeNode(n: GraphNode) {
-  return { id: n.id, title: n.title, status: n.status, kind: n.kind, depends_on: n.depends_on, scope: n.scope };
+  const pending = unmetCriteria(n);
+  return {
+    id: n.id, title: n.title, status: n.status, kind: n.kind, depends_on: n.depends_on, scope: n.scope,
+    criteria: { met: n.acceptance.length - pending.length, total: n.acceptance.length },
+    ...(pending.length ? { unmet_criteria: pending.map((p) => `[${p.n}] ${p.text}`) } : {}),
+  };
 }
 
 function summarizeChange(c: GraphChange, includePatch: boolean) {
@@ -139,7 +144,8 @@ export function registerTools(server: McpServer, repo: TraceRepo): void {
     {
       title: "Mark progress on a node",
       description:
-        "Set an approved node to `in_progress` or `done`. You cannot approve or reject nodes; that is the user's call.",
+        "Set an approved node to `in_progress` or `done`. `done` is refused while acceptance criteria are unmet (the result lists them): " +
+        "only the user can mark criteria as met, so tell them what to check. You cannot approve or reject nodes either; that is the user's call.",
       inputSchema: { node_id: z.string().min(1), status: ModelSettableStatus },
     },
     guard((a: { node_id: string; status: ModelSettableStatus }) => summarizeNode(repo.setStatus(a.node_id, a.status))),

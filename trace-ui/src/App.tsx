@@ -71,6 +71,7 @@ export function App() {
 
   const reviewChange = useCallback((id: string, reviewed: boolean) => run(() => api.review([id], reviewed)), [run]);
   const reviewMany = useCallback((ids: string[], reviewed: boolean) => run(() => api.review(ids, reviewed)), [run]);
+  const setCriterion = useCallback((nodeId: string, index: number, met: boolean) => run(() => api.setCriterion(nodeId, index, met)), [run]);
   const reviewNode = useCallback((nodeId: string) => run(() => api.reviewNode(nodeId)), [run]);
 
   if (loading) return <Shell><p className="m-auto text-sm text-zinc-500">Loading…</p></Shell>;
@@ -183,7 +184,7 @@ export function App() {
               (effectiveSelected === ORPHAN_ID ? (
                 <OrphanDetail index={index} onAssign={(c, n) => run(() => api.assignChange(c, n))} onReview={reviewChange} onOpenViewer={openViewer} />
               ) : selectedNode ? (
-                <NodeDetail node={selectedNode} index={index} onSelect={select} onGoProposals={() => setTab("proposals")} onOpenViewer={openViewer} onReview={reviewChange} onReviewNode={reviewNode} />
+                <NodeDetail node={selectedNode} index={index} onSelect={select} onGoProposals={() => setTab("proposals")} onOpenViewer={openViewer} onReview={reviewChange} onReviewNode={reviewNode} onCriterion={setCriterion} />
               ) : (
                 <Empty>Click a requirement in the graph to see what it asked for and the diff it generated.</Empty>
               ))}

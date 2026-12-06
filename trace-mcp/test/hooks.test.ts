@@ -100,6 +100,8 @@ describe("PreToolUse gate", () => {
     expect(bash("trace review C1,C2")?.permissionDecision).toBe("deny");
     expect(bash("node dist/cli/main.js review --node R1")?.permissionDecision).toBe("deny");
     expect(bash("trace errors --clear")?.permissionDecision).toBe("deny");
+    expect(bash("trace accept R1 1,2")?.permissionDecision).toBe("deny");
+    expect(bash("echo accepted")).toBeUndefined();
     expect(bash("trace errors")).toBeUndefined();
     expect(bash("git log --review-me")).toBeUndefined();
     expect(bash("npm test")).toBeUndefined();

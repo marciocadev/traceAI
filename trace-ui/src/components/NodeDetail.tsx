@@ -1,5 +1,8 @@
+import { useState } from "react";
 import type { GraphIndex } from "../lib/graph";
-import type { GraphChange, GraphNode } from "../lib/types";
+import type { Criterion, GraphChange, GraphNode } from "../lib/types";
+import { STATUS } from "../lib/status";
+import { cx } from "../lib/util";
 import { ChangeCard } from "./DiffView";
 import { PromptQuote } from "./PromptQuote";
 import { Button, Empty, KindTag, NodeChip, ReviewButton, Section, StatusBadge } from "./ui";
@@ -12,11 +15,39 @@ interface Props {
   onOpenViewer: (changes: GraphChange[], changeId: string, title: string) => void;
   onReview: (changeId: string, reviewed: boolean) => Promise<string | null>;
   onReviewNode: (nodeId: string) => Promise<string | null>;
+  onCriterion: (nodeId: string, index: number, met: boolean) => Promise<string | null>;
 }
 
-export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer, onReview, onReviewNode }: Props) {
+function CriterionRow({ criterion, disabled, onToggle }: { criterion: Criterion; disabled: boolean; onToggle: (met: boolean) => Promise<string | null> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <li>
+      <label className={cx("flex items-start gap-2", disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer")}>
+        <input
+          type="checkbox"
+          className="mt-1"
+          checked={criterion.met}
+          disabled={disabled || busy}
+          onChange={async () => {
+            setBusy(true);
+            setError(await onToggle(!criterion.met));
+            setBusy(false);
+          }}
+        />
+        <span className={criterion.met ? "text-zinc-500 line-through dark:text-zinc-400" : ""}>{criterion.text}</span>
+      </label>
+      {error && <p role="alert" className="ml-6 text-[11px] text-rose-600 dark:text-rose-300">{error}</p>}
+    </li>
+  );
+}
+
+export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer, onReview, onReviewNode, onCriterion }: Props) {
   const changes = [...(index.changesByNode.get(node.id) ?? [])].reverse();
   const stats = index.statsByNode.get(node.id);
+  const metCount = node.acceptance.filter((c) => c.met).length;
+  // Proposed nodes are not approved yet and finished-with nodes are frozen: the server refuses both.
+  const locked = node.status === "proposed" || STATUS[node.status].inactive;
   const dependents = index.dependents.get(node.id) ?? [];
   const sessions = index.sessionsByNode.get(node.id) ?? [];
   const revisions = index.revisionsByNode.get(node.id) ?? [];
@@ -51,10 +82,20 @@ export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer,
       )}
 
       {node.acceptance.length > 0 && (
-        <Section title="Acceptance criteria">
+        <Section
+          title="Acceptance criteria"
+          aside={
+            <span
+              className={cx("font-mono text-[11px]", metCount === node.acceptance.length ? "text-emerald-600 dark:text-emerald-400" : "text-zinc-500")}
+              title="The AI cannot mark these: only you decide whether a criterion is met"
+            >
+              {metCount} of {node.acceptance.length} met
+            </span>
+          }
+        >
           <ul className="space-y-1 text-sm">
             {node.acceptance.map((a, i) => (
-              <li key={i} className="flex gap-2"><span className="text-zinc-400">☐</span>{a}</li>
+              <CriterionRow key={`${i}:${a.text}`} criterion={a} disabled={locked} onToggle={(met) => onCriterion(node.id, i, met)} />
             ))}
           </ul>
         </Section>

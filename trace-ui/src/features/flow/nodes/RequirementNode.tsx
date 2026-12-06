@@ -11,6 +11,7 @@ function RequirementNode({ data, selected }: NodeProps<RequirementFlowNode>) {
   const { node, stats, sessions, dimmed } = data;
   const style = STATUS[node.status];
   const review = reviewState(stats);
+  const metCriteria = node.acceptance.filter((c) => c.met).length;
   return (
     <div
       className={cx(
@@ -27,11 +28,25 @@ function RequirementNode({ data, selected }: NodeProps<RequirementFlowNode>) {
         <span className="font-mono text-xs font-bold text-zinc-500 dark:text-zinc-400">{node.id}</span>
         <StatusBadge status={node.status} />
         <KindTag kind={node.kind} />
+        <div className="ml-auto flex items-center gap-1">
+        {node.acceptance.length > 0 && (
+          <span
+            title={`${metCriteria} of ${node.acceptance.length} acceptance criteria met`}
+            className={cx(
+              "rounded px-1.5 font-mono text-[10px] font-semibold",
+              metCriteria === node.acceptance.length
+                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300"
+                : "bg-zinc-100 text-zinc-700 dark:bg-zinc-700/50 dark:text-zinc-300",
+            )}
+          >
+            ☑{metCriteria}/{node.acceptance.length}
+          </span>
+        )}
         {review !== "none" && (
           <span
             title={`${stats.reviewed} of ${stats.changes} diffs reviewed`}
             className={cx(
-              "ml-auto rounded px-1.5 font-mono text-[10px] font-semibold",
+              "rounded px-1.5 font-mono text-[10px] font-semibold",
               review === "done"
                 ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300"
                 : "bg-amber-100 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300",
@@ -41,11 +56,12 @@ function RequirementNode({ data, selected }: NodeProps<RequirementFlowNode>) {
           </span>
         )}
         {sessions.length > 0 && (
-          <span title={`Active session: ${sessions.join(", ")}`} className={cx("flex items-center gap-1 text-[10px] text-indigo-600 dark:text-indigo-300", review === "none" && "ml-auto")}>
+          <span title={`Active session: ${sessions.join(", ")}`} className="flex items-center gap-1 text-[10px] text-indigo-600 dark:text-indigo-300">
             <span className="size-2 animate-pulse rounded-full bg-indigo-500" />
             {sessions.length > 1 ? sessions.length : ""}
           </span>
         )}
+        </div>
       </div>
       <p className={cx("mt-1 line-clamp-2 text-[13px] font-medium leading-snug", style.inactive && "line-through")}>{node.title}</p>
       <p className="mt-1 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">

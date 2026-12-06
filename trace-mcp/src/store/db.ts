@@ -138,6 +138,13 @@ const MIGRATIONS: string[] = [
     ts         TEXT NOT NULL
   );
   `,
+  // v8: acceptance criteria become { text, met, met_at } so progress can be tracked. Existing ones start unmet.
+  `
+  UPDATE nodes SET acceptance = (
+    SELECT json_group_array(json_object('text', value, 'met', json('false'), 'met_at', NULL))
+    FROM json_each(nodes.acceptance)
+  );
+  `,
 ];
 
 export function openDb(path: string): DatabaseSync {

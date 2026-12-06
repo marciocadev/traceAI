@@ -33,7 +33,7 @@ describe("MCP tools", () => {
     );
     expect(names).not.toContain("node_approve");
     // Approving and reviewing are the user's acts: no tool may expose them, under any name.
-    expect(names.filter((n) => /approv|review|reject/i.test(n))).toEqual([]);
+    expect(names.filter((n) => /approv|review|reject|accept|criteri|\bmet\b/i.test(n))).toEqual([]);
     expect((await client.listResources()).resources.map((r) => r.uri)).toContain("graph://current");
   });
 
@@ -59,6 +59,24 @@ describe("MCP tools", () => {
     repo.approveProposal("PR1"); // human step, outside MCP
     const ok = await call("node_activate", { node_id: "R1" });
     expect(ok.data).toMatchObject({ id: "R1", status: "in_progress" });
+  });
+
+  it("node_set_status(done) is refused with the pending criteria listed, and works after the user marks them", async () => {
+    await call("graph_create", { prompt_text: "p", new_nodes: [{ ref: "a", title: "A", acceptance: ["one", "two"] }] });
+    repo.approveProposal("PR1");
+    const refused = await call("node_set_status", { node_id: "R1", status: "done" });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(/^criteria_unmet:/);
+    expect(refused.text).toContain('[1] "one"');
+    expect(refused.text).toContain('[2] "two"');
+    const progress = await call("node_set_status", { node_id: "R1", status: "in_progress" });
+    expect(progress.data.criteria).toEqual({ met: 0, total: 2 });
+    expect(progress.data.unmet_criteria).toEqual(["[1] one", "[2] two"]);
+    repo.setCriterion("R1", 0, true); // the user, outside MCP
+    repo.setCriterion("R1", 1, true);
+    const done = await call("node_set_status", { node_id: "R1", status: "done" });
+    expect(done.data).toMatchObject({ status: "done", criteria: { met: 2, total: 2 } });
+    expect(done.data.unmet_criteria).toBeUndefined();
   });
 
   it("returns domain errors as readable tool errors", async () => {

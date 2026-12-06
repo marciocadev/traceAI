@@ -29,6 +29,7 @@ type Request =
   | { op: "export" }
   | { op: "approve" | "reject"; args: { proposalId: string; nodeIds?: string[] } }
   | { op: "assign_change"; args: { changeId: string; nodeId: string; rationale?: string } }
+  | { op: "criterion"; args: { nodeId: string; index: number; met: boolean } }
   | { op: "review"; args: { changeIds: string[]; reviewed: boolean } }
   | { op: "review_node"; args: { nodeId: string } };
 
@@ -71,6 +72,7 @@ export const api = {
   approve: (proposalId: string, nodeIds?: string[]) => call({ op: "approve", args: { proposalId, nodeIds } }),
   reject: (proposalId: string, nodeIds?: string[]) => call({ op: "reject", args: { proposalId, nodeIds } }),
   changeContents: callContents,
+  setCriterion: (nodeId: string, index: number, met: boolean) => call({ op: "criterion", args: { nodeId, index, met } }),
   review: (changeIds: string[], reviewed: boolean) => call({ op: "review", args: { changeIds, reviewed } }),
   reviewNode: (nodeId: string) => call({ op: "review_node", args: { nodeId } }),
   assignChange: (changeId: string, nodeId: string) => call({ op: "assign_change", args: { changeId, nodeId } }),

@@ -86,7 +86,7 @@ function ProposalCard({ proposal, index, onSelect, onApprove, onReject }: CardPr
                 <span className="text-sm font-medium">{n.title}</span>
               </div>
               {n.description && <p className="text-xs text-zinc-600 dark:text-zinc-300">{n.description}</p>}
-              {n.acceptance.map((a, i) => <p key={i} className="text-xs text-zinc-500">✓ {a}</p>)}
+              {n.acceptance.map((a, i) => <p key={i} className="text-xs text-zinc-500">☐ {a.text}</p>)}
               <p className="text-xs text-zinc-500">
                 scope:{" "}
                 {n.scope.length === 0 ? (

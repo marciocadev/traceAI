@@ -31,7 +31,7 @@ describe("trace CLI", () => {
     expect(trace(["show", "PR1"])).toBe(0);
     expect(out).toContain("JWT login");
     expect(out).toContain("R2 [proposed] (explicit) Login endpoint  <- R1");
-    expect(out).toContain("✓ 401 on wrong password");
+    expect(out).toContain("[ ] 1. 401 on wrong password");
   });
 
   it("approves from a terminal, and the model can then activate", () => {
@@ -130,6 +130,34 @@ describe("trace CLI", () => {
     out = "";
     trace(["changes", "--json"]);
     expect(() => JSON.parse(out)).not.toThrow(); // stays valid JSON
+  });
+
+  describe("accept", () => {
+    beforeEach(() => {
+      trace(["approve", "PR1"]);
+      out = "";
+    });
+
+    it("marks criteria by 1-based number and shows the result", () => {
+      expect(trace(["accept", "R2", "1"])).toBe(0);
+      expect(out).toContain("[x] 1. 401 on wrong password");
+      expect(repo.getNode("R2")!.acceptance[0]!.met).toBe(true);
+      out = "";
+      trace(["nodes"]);
+      expect(out).toContain("(1/1 criteria)");
+      expect(trace(["accept", "R2", "1", "--undo"])).toBe(0);
+      expect(repo.getNode("R2")!.acceptance[0]!.met).toBe(false);
+    });
+
+    it("needs a terminal, valid numbers and a real criterion", () => {
+      expect(trace(["accept", "R2", "1"], false)).toBe(3);
+      expect(repo.getNode("R2")!.acceptance[0]!.met).toBe(false);
+      expect(trace(["accept", "R2", "0"])).toBe(2);
+      expect(trace(["accept", "R2", "x"])).toBe(2);
+      expect(trace(["accept"])).toBe(2);
+      expect(trace(["accept", "R2", "7"])).toBe(1);
+      expect(err).toMatch(/invalid_input/);
+    });
   });
 
   describe("errors", () => {

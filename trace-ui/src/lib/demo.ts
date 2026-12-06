@@ -11,6 +11,8 @@ const change = (id: string, node_id: string | null, file: string, patch: string,
   patch, before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: T(10), has_content: false, content_skipped: null, out_of_scope: false, reviewed_at: null, ...extra,
 });
 
+const crit = (text: string, met = false) => ({ text, met, met_at: met ? T(8) : null });
+
 const spanOf = (text: string, phrase: string): [number, number] => {
   const i = text.indexOf(phrase);
   return [i, i + phrase.length];
@@ -32,8 +34,8 @@ export const demoGraph: ExportedGraph = {
     { id: "PR2", prompt_id: "P2", status: "pending", created_at: T(20), decided_at: null },
   ],
   nodes: [
-    node("R1", "User model with bcrypt password", "done", [], { scope: ["src/auth/**", "src/db/users.ts"], acceptance: ["password is never stored in plain text", "unique email"], prompt_span: spanOf(PROMPT, "password in bcrypt") }),
-    node("R2", "POST /login endpoint returns a JWT", "in_progress", ["R1"], { scope: ["src/routes/**", "src/auth/**"], description: "Validates credentials and returns a signed token.", acceptance: ["401 on wrong password", "token expires in 15 min"], prompt_span: spanOf(PROMPT, "POST /login endpoint that returns a token") }),
+    node("R1", "User model with bcrypt password", "done", [], { scope: ["src/auth/**", "src/db/users.ts"], acceptance: [crit("password is never stored in plain text", true), crit("unique email", true)], prompt_span: spanOf(PROMPT, "password in bcrypt") }),
+    node("R2", "POST /login endpoint returns a JWT", "in_progress", ["R1"], { scope: ["src/routes/**", "src/auth/**"], description: "Validates credentials and returns a signed token.", acceptance: [crit("401 on wrong password", true), crit("token expires in 15 min")], prompt_span: spanOf(PROMPT, "POST /login endpoint that returns a token") }),
     node("R3", "Refresh token", "approved", ["R2"], { prompt_span: spanOf(PROMPT, "add a refresh token") }),
     node("R4", "Shared auth types", "done", [], { kind: "implicit", description: "Needed to type the JWT payload." }),
     node("R5", "GitHub OAuth login", "proposed", ["R2"], { scope: ["src/auth/oauth/**", "src/routes/oauth.ts"], prompt_id: "P2", proposal_id: "PR2", prompt_span: spanOf(PROMPT2, "GitHub OAuth login") }),
