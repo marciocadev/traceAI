@@ -9,15 +9,18 @@ interface Props {
   showInactive: boolean;
   onlyUnreviewed: boolean;
   onlySuspect: boolean;
+  /** Ids passing the search/filter bar, or null when it is empty. */
+  matches: ReadonlySet<string> | null;
+  orphansMatch: boolean;
   onSelect: (id: string | null) => void;
   onToggleInactive: (v: boolean) => void;
   onToggleUnreviewed: (v: boolean) => void;
   onToggleSuspect: (v: boolean) => void;
 }
 
-export function FlowCanvas({ index, selectedId, showInactive, onlyUnreviewed, onlySuspect, onSelect, onToggleInactive, onToggleUnreviewed, onToggleSuspect }: Props) {
+export function FlowCanvas({ index, selectedId, showInactive, onlyUnreviewed, onlySuspect, matches, orphansMatch, onSelect, onToggleInactive, onToggleUnreviewed, onToggleSuspect }: Props) {
   const { nodes, edges } = useMemo(() => {
-    const flow = buildFlow(index, { showInactive, selectedId, onlyUnreviewed, onlySuspect });
+    const flow = buildFlow(index, { showInactive, selectedId, onlyUnreviewed, onlySuspect, matches, orphansMatch });
     const rfNodes = flow.nodes.map((n) => ({ ...n, draggable: false, connectable: false })) as Node[];
     const rfEdges: Edge[] = flow.edges.map((e) => ({
       id: e.id,
@@ -28,7 +31,7 @@ export function FlowCanvas({ index, selectedId, showInactive, onlyUnreviewed, on
       style: e.dashed ? { strokeDasharray: "6 4" } : undefined,
     }));
     return { nodes: rfNodes, edges: rfEdges };
-  }, [index, showInactive, selectedId, onlyUnreviewed, onlySuspect]);
+  }, [index, showInactive, selectedId, onlyUnreviewed, onlySuspect, matches, orphansMatch]);
 
   // `fitView` on init can run before the flex layout settles; refit whenever the set of visible nodes changes.
   const { fitView } = useReactFlow();

@@ -1,7 +1,9 @@
-import { lazy, Suspense, useCallback, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import { NodeDetail } from "./components/NodeDetail";
+import { FilterBar, type View } from "./components/FilterBar";
 import { HookErrorsPanel } from "./components/HookErrorsPanel";
+import { NodeTable } from "./components/NodeTable";
 import { OrphanDetail } from "./components/OrphanDetail";
 import { ProposalsPanel } from "./components/ProposalsPanel";
 import { SessionsPanel } from "./components/SessionsPanel";
@@ -11,6 +13,7 @@ import { useProject } from "./hooks/useProject";
 import { useTraceGraph } from "./hooks/useTraceGraph";
 import { indexGraph, ORPHAN_ID, summarize } from "./lib/graph";
 import { demoGraph } from "./lib/demo";
+import { EMPTY_FILTER, isSearchShortcut, listNodes, matchingIds, matchOrphans, type NodeFilter, type Sort } from "./lib/filter";
 import { api } from "./lib/tauri";
 import type { ExportedGraph, GraphChange } from "./lib/types";
 import { basename, cx, errorMessage } from "./lib/util";
@@ -39,6 +42,25 @@ export function App() {
   const [showInactive, setShowInactive] = useState(false);
   const [onlyUnreviewed, setOnlyUnreviewed] = useState(false);
   const [onlySuspect, setOnlySuspect] = useState(false);
+  const [filter, setFilter] = useState<NodeFilter>(EMPTY_FILTER);
+  const [view, setView] = useState<View>("graph");
+  const [sort, setSort] = useState<Sort>({ key: "id", dir: "asc" });
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  // "/" (or Ctrl/Cmd+K) jumps to the search from anywhere, like most tools with a long list.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = document.activeElement;
+      const typing = el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+      if (isSearchShortcut(e, typing)) {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const [viewer, setViewer] = useState<ViewerState | null>(() => {
     const id = demoParams?.get("viewer"); // demo mode only: ?viewer=C3 opens the code viewer on that change
     const change = id ? demoGraph.changes.find((c) => c.id === id) : undefined;
@@ -97,6 +119,10 @@ export function App() {
   }
 
   const counts = summarize(index);
+  const matches = matchingIds(index, filter);
+  const orphansMatch = matches === null || matchOrphans(index, filter);
+  const listed = listNodes(index, filter, sort, showInactive);
+  const sessionIds = index.graph.sessions.map((s) => s.id);
   const pending = index.pendingProposals.length;
   const hookErrors = index.graph.hook_errors;
   const activeTab: Tab = tab === "errors" && hookErrors.length === 0 ? "detail" : tab;
@@ -161,10 +187,27 @@ export function App() {
       {error && <ErrorNote>{error}</ErrorNote>}
 
       <div className="flex min-h-0 flex-1">
-        <main className="min-w-0 flex-1">
+        <main className="flex min-w-0 flex-1 flex-col">
+          <FilterBar
+            filter={filter}
+            onChange={setFilter}
+            sessions={sessionIds}
+            view={view}
+            onView={setView}
+            shown={matches ? { matching: matches.size, total: index.graph.nodes.length } : null}
+            searchRef={searchRef}
+            showInactive={showInactive}
+            onToggleInactive={setShowInactive}
+          />
+          <div className="min-h-0 flex-1">
+          {view === "list" ? (
+            <NodeTable index={index} nodes={listed} sort={sort} onSort={setSort} selectedId={effectiveSelected} onSelect={select} />
+          ) : (
           <ReactFlowProvider>
-            <FlowCanvas index={index} selectedId={effectiveSelected} showInactive={showInactive} onlyUnreviewed={onlyUnreviewed} onlySuspect={onlySuspect} onSelect={select} onToggleInactive={setShowInactive} onToggleUnreviewed={setOnlyUnreviewed} onToggleSuspect={setOnlySuspect} />
+            <FlowCanvas index={index} selectedId={effectiveSelected} showInactive={showInactive} onlyUnreviewed={onlyUnreviewed} onlySuspect={onlySuspect} matches={matches} orphansMatch={orphansMatch} onSelect={select} onToggleInactive={setShowInactive} onToggleUnreviewed={setOnlyUnreviewed} onToggleSuspect={setOnlySuspect} />
           </ReactFlowProvider>
+          )}
+          </div>
         </main>
 
         <aside className="flex w-[460px] shrink-0 flex-col border-l border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
