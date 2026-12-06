@@ -23,7 +23,9 @@ Usage: trace [--project <dir>] [--json] <command>
 
   proposals [--all]                  List proposals awaiting approval (--all: every proposal)
   show <PRn>                         Prompt, nodes and amendments of a proposal
-  approve <PRn> [--nodes R1,R2]      Approve a proposal, or only some nodes      (human, TTY only)
+  approve <PRn> [--nodes R1,R2] [--drop-criteria R1:2,3]
+                                     Approve a proposal, or only some nodes; the 1-based criteria
+                                     listed are removed from the node           (human, TTY only)
   reject  <PRn> [--nodes R1,R2]      Reject a proposal, or only some nodes       (human, TTY only)
   nodes [--status <s>[,<s>]]         List requirement nodes
   changes [--node Rn] [--unattributed] [--patch]
@@ -69,6 +71,7 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
       json: { type: "boolean" },
       all: { type: "boolean" },
       nodes: { type: "string" },
+      "drop-criteria": { type: "string", multiple: true },
       node: { type: "string" },
       status: { type: "string" },
       unattributed: { type: "boolean" },
@@ -154,7 +157,15 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
         );
         return 3;
       }
-      if (cmd === "approve") repo.approveProposal(id, { nodeIds });
+      if (cmd === "approve") {
+        const dropCriteria: Record<string, number[]> = {};
+        for (const spec of values["drop-criteria"] ?? []) {
+          const m = /^(R\d+):(\d+(?:,\d+)*)$/.exec(spec);
+          if (!m) throw new UsageError(`--drop-criteria wants Rn:i[,i...] (1-based), got '${spec}'`);
+          dropCriteria[m[1]!] = [...(dropCriteria[m[1]!] ?? []), ...m[2]!.split(",").map((n) => Number(n) - 1)];
+        }
+        repo.approveProposal(id, { nodeIds, dropCriteria });
+      }
       else repo.rejectProposal(id, { nodeIds });
       const d = repo.getProposalDetail(id);
       emit(d, () =>

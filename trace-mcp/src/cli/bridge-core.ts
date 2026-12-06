@@ -11,7 +11,15 @@ const Ids = z.array(z.string().min(1)).min(1).optional();
 
 export const BridgeRequest = z.discriminatedUnion("op", [
   z.object({ op: z.literal("export") }),
-  z.object({ op: z.literal("approve"), args: z.object({ proposalId: z.string().min(1), nodeIds: Ids }) }),
+  z.object({
+    op: z.literal("approve"),
+    args: z.object({
+      proposalId: z.string().min(1),
+      nodeIds: Ids,
+      /** Criteria the user unticked, per new node (0-based). */
+      dropCriteria: z.record(z.string(), z.array(z.number().int().min(0))).optional(),
+    }),
+  }),
   z.object({ op: z.literal("reject"), args: z.object({ proposalId: z.string().min(1), nodeIds: Ids }) }),
   z.object({
     op: z.literal("criterion"),
@@ -42,7 +50,7 @@ export function runBridge(repo: TraceRepo, raw: unknown): BridgeResponse {
       case "export":
         break;
       case "approve":
-        repo.approveProposal(req.args.proposalId, { nodeIds: req.args.nodeIds });
+        repo.approveProposal(req.args.proposalId, { nodeIds: req.args.nodeIds, dropCriteria: req.args.dropCriteria });
         break;
       case "reject":
         repo.rejectProposal(req.args.proposalId, { nodeIds: req.args.nodeIds });

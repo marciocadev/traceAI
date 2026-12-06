@@ -28,6 +28,8 @@ const ConfigFile = z
     ignore: z.array(z.string()).optional(),
     /** Set false to drop the built-in lockfile list and use only `ignore`. */
     ignoreDefaults: z.boolean().optional(),
+    /** Seconds the Stop hook waits for the user to decide on a pending proposal before letting the session idle. 0 = never wait. */
+    waitForApproval: z.number().int().min(0).optional(),
   })
   .passthrough();
 
@@ -38,9 +40,11 @@ export interface TraceConfig {
   criteriaMode: CriteriaMode;
   /** Effective ignore list: built-in defaults (unless disabled) plus the project's own globs. */
   ignore: string[];
+  /** Seconds a finished turn waits for the user to approve a pending proposal, then resumes the AI by itself. 0 = off. */
+  waitForApproval: number;
 }
 
-export const DEFAULT_CONFIG: TraceConfig = { scopeMode: "warn", strict: false, criteriaMode: "block", ignore: [...DEFAULT_IGNORE] };
+export const DEFAULT_CONFIG: TraceConfig = { scopeMode: "warn", strict: false, criteriaMode: "block", ignore: [...DEFAULT_IGNORE], waitForApproval: 600 };
 
 /**
  * Project settings from `.trace/config.json`, with `TRACE_SCOPE_MODE` and `TRACE_STRICT` overriding the file.
@@ -61,6 +65,7 @@ export function loadConfig(
         if (parsed.data.scopeMode) config.scopeMode = parsed.data.scopeMode;
         if (parsed.data.strict !== undefined) config.strict = parsed.data.strict;
         if (parsed.data.criteriaMode) config.criteriaMode = parsed.data.criteriaMode;
+        if (parsed.data.waitForApproval !== undefined) config.waitForApproval = parsed.data.waitForApproval;
         const own: string[] = [];
         for (const g of parsed.data.ignore ?? []) {
           const problem = validateGlob(g);
@@ -76,6 +81,12 @@ export function loadConfig(
 
   if (env["TRACE_STRICT"] !== undefined && env["TRACE_STRICT"] !== "") {
     config.strict = /^(1|true|yes|on)$/i.test(env["TRACE_STRICT"]);
+  }
+
+  const wait = env["TRACE_APPROVAL_WAIT"];
+  if (wait !== undefined && wait !== "") {
+    if (/^\d+$/.test(wait)) config.waitForApproval = Number(wait);
+    else warnings.push(`TRACE_APPROVAL_WAIT="${wait}" is not a number of seconds`);
   }
 
   const crit = env["TRACE_CRITERIA_MODE"];

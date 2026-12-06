@@ -5,7 +5,8 @@ import { timeAgo } from "../lib/util";
 import { PromptQuote } from "./PromptQuote";
 import { Button, Empty, ErrorNote, KindTag, NodeChip } from "./ui";
 
-export type Decide = (proposalId: string, nodeIds: string[] | undefined) => Promise<string | null>;
+/** `dropCriteria`: per node, the (0-based) acceptance criteria the user unticked. Only meaningful when approving. */
+export type Decide = (proposalId: string, nodeIds: string[] | undefined, dropCriteria?: Record<string, number[]>) => Promise<string | null>;
 
 interface CardProps {
   proposal: GraphProposal;
@@ -45,6 +46,14 @@ function ProposalCard({ proposal, index, onSelect, onApprove, onReject }: CardPr
 
   // Track what the user UNchecked, so items that show up later default to selected.
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  // Criteria start ticked ("these bind the node"); what the user unticks is removed on approval.
+  const [offCrit, setOffCrit] = useState<ReadonlySet<string>>(new Set());
+  const toggleCrit = (key: string) =>
+    setOffCrit((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const chosen = items.filter((id) => !off.has(id));
@@ -57,9 +66,16 @@ function ProposalCard({ proposal, index, onSelect, onApprove, onReject }: CardPr
       return next;
     });
 
-  const decide = async (fn: Decide) => {
+  const decide = async (fn: Decide, withCriteria = false) => {
     setBusy(true);
-    setError(await fn(proposal.id, all ? undefined : chosen));
+    const drop: Record<string, number[]> = {};
+    if (withCriteria) {
+      for (const n of newNodes) {
+        const idxs = n.acceptance.flatMap((_, i) => (offCrit.has(`${n.id}:${i}`) ? [i] : []));
+        if (idxs.length && !off.has(n.id)) drop[n.id] = idxs;
+      }
+    }
+    setError(await fn(proposal.id, all ? undefined : chosen, Object.keys(drop).length ? drop : undefined));
     setBusy(false);
   };
 
@@ -86,7 +102,17 @@ function ProposalCard({ proposal, index, onSelect, onApprove, onReject }: CardPr
                 <span className="text-sm font-medium">{n.title}</span>
               </div>
               {n.description && <p className="text-xs text-zinc-600 dark:text-zinc-300">{n.description}</p>}
-              {n.acceptance.map((a, i) => <p key={i} className="text-xs text-zinc-500">☐ {a.text}</p>)}
+              {n.acceptance.length > 0 && (
+                <div className="space-y-0.5">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Acceptance criteria (untick to drop)</p>
+                  {n.acceptance.map((a, i) => (
+                    <label key={i} className={`flex cursor-pointer items-start gap-1.5 text-xs ${offCrit.has(`${n.id}:${i}`) ? "text-zinc-400 line-through" : "text-zinc-600 dark:text-zinc-300"}`}>
+                      <input type="checkbox" className="mt-0.5" checked={!offCrit.has(`${n.id}:${i}`)} onChange={() => toggleCrit(`${n.id}:${i}`)} aria-label={`Criterion ${i + 1} of ${n.id}`} />
+                      {a.text}
+                    </label>
+                  ))}
+                </div>
+              )}
               <p className="text-xs text-zinc-500">
                 scope:{" "}
                 {n.scope.length === 0 ? (
@@ -120,7 +146,7 @@ function ProposalCard({ proposal, index, onSelect, onApprove, onReject }: CardPr
         <span className="text-xs text-zinc-500">{chosen.length} of {items.length} selected</span>
         <div className="flex gap-2">
           <Button tone="reject" disabled={busy || chosen.length === 0} onClick={() => decide(onReject)}>Reject</Button>
-          <Button tone="approve" disabled={busy || chosen.length === 0} onClick={() => decide(onApprove)}>
+          <Button tone="approve" disabled={busy || chosen.length === 0} onClick={() => decide(onApprove, true)}>
             Approve{all ? " all" : ` (${chosen.length})`}
           </Button>
         </div>
