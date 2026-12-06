@@ -1,3 +1,4 @@
+import { isEnabled } from "../enable.js";
 import { loadConfig } from "../store/config.js";
 import { openDb } from "../store/db.js";
 import { resolveProject, type ProjectLocation } from "../store/project.js";
@@ -25,6 +26,7 @@ export function runHook(event: HookEvent, stdin: string, env: NodeJS.ProcessEnv 
     const input = JSON.parse(stdin) as HookInput;
     sessionId = typeof input.session_id === "string" ? input.session_id : null;
     loc = resolveProject({ cwd: input.cwd, env });
+    if (!isEnabled(loc.projectDir)) return { exitCode: 0 }; // not a traced project: stay out of the way
     const loaded = loadConfig(loc.projectDir, env);
     strict = loaded.config.strict;
     let stderr = loaded.warnings.map((w) => `trace-hook: ignoring bad config: ${w}\n`).join("");
@@ -36,6 +38,7 @@ export function runHook(event: HookEvent, stdin: string, env: NodeJS.ProcessEnv 
   } catch (e) {
     const message = (e as Error).stack ?? String(e);
     loc ??= safeLocation(env);
+    if (loc && !isEnabled(loc.projectDir)) return { exitCode: 0 };
     // The failure may have happened before the database was opened (bad input, bad config): try now.
     if (loc && !repo) {
       try {

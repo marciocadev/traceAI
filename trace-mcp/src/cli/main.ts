@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { installGitHooks } from "../commits.js";
+import { runInit } from "./init.js";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openDb } from "../store/db.js";
@@ -23,12 +25,10 @@ if (i >= 0) {
 }
 
 if (argv[0] === "init") {
-  const { runInit } = await import("./init.js");
   const target = resolveProject({ dir }).projectDir;
   const distDir = dirname(dirname(fileURLToPath(import.meta.url)));
   const { written } = runInit(target, distDir);
   if (argv.includes("--git-hook")) {
-    const { installGitHooks } = await import("../commits.js");
     const hooks = installGitHooks(target, distDir);
     if (hooks) written.push(...hooks);
     else process.stderr.write("trace: --git-hook skipped: this folder is not a git repository.\n");

@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "tsc -p tsconfig.build.json",
-    "e2e": "npm run build && node dist/e2e/run.js"
+    "e2e": "npm run build && node dist/e2e/run.js",
+    "build:plugin": "npm run build && node scripts/build-plugin.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
