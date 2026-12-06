@@ -18,7 +18,7 @@ let opened: TraceRepo | null = null;
 const open = (): TraceRepo => {
   if (!opened) {
     if (ensureEnabled(loc.projectDir)) console.error(`trace-mcp: tracing enabled in ${loc.projectDir}`);
-    opened = new TraceRepo(openDb(loc.dbPath), { projectId: loc.projectId, criteriaMode: config.criteriaMode });
+    opened = new TraceRepo(openDb(loc.dbPath), { projectId: loc.projectId, criteriaMode: config.criteriaMode, criteriaVerifier: config.criteriaVerifier });
   }
   return opened;
 };
@@ -29,5 +29,5 @@ const repo = new Proxy({} as TraceRepo, {
     return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(r) : v;
   },
 });
-await createServer(repo).connect(new StdioServerTransport());
+await createServer(repo, { criteriaVerifier: config.criteriaVerifier }).connect(new StdioServerTransport());
 console.error(`trace-mcp ready (db: ${loc.dbPath})`);

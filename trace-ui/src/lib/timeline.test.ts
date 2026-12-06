@@ -64,6 +64,13 @@ describe("buildTimeline", () => {
     expect(buildTimeline(graph({}))).toEqual([]);
   });
 
+  it("credits the AI, not the user, for criteria it verified, and opens the node", () => {
+    const [e] = buildTimeline(graph({ events: [ev(1, 0, "A", "criterion_verified", "R1", "401 on bad password — curl: 401")] }));
+    expect(e!.text).toBe("The AI verified a criterion of R1: 401 on bad password — curl: 401");
+    expect(e!.human).toBe(false);
+    expect(e!.target).toBe("R1");
+  });
+
   it("marks resumed sessions", () => {
     expect(buildTimeline(graph({ events: [ev(1, 0, "A", "session_start", null, "resumed")] }))[0]!.text).toBe("Session resumed");
   });

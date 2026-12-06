@@ -1,8 +1,13 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CriteriaVerifier } from "./store/config.js";
 import type { TraceRepo } from "./store/repo.js";
 import { registerTools } from "./tools/index.js";
 
-export function createServer(repo: TraceRepo): McpServer {
+/**
+ * `criteriaVerifier` is passed in, not read from `repo`: as a plugin the repo is opened lazily, and reading it while
+ * registering tools would turn tracing on in every project the server merely starts in.
+ */
+export function createServer(repo: TraceRepo, opts: { criteriaVerifier?: CriteriaVerifier } = {}): McpServer {
   const server = new McpServer(
     { name: "trace-mcp", version: "0.1.0" },
     {
@@ -12,6 +17,6 @@ export function createServer(repo: TraceRepo): McpServer {
         "propose requirements with graph_create BEFORE editing and wait for the user's approval; you cannot approve.",
     },
   );
-  registerTools(server, repo);
+  registerTools(server, repo, opts.criteriaVerifier ?? "ai");
   return server;
 }

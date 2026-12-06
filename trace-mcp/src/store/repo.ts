@@ -35,7 +35,8 @@ export type TraceErrorCode =
   | "cycle"
   | "dependency_not_approved"
   | "has_live_dependents"
-  | "criteria_unmet";
+  | "criteria_unmet"
+  | "forbidden";
 
 export class TraceError extends Error {
   constructor(
@@ -89,6 +90,8 @@ export interface RepoOptions {
   projectId: string;
   /** What `setStatus(done)` does with unmet acceptance criteria. Default: block. */
   criteriaMode?: "block" | "warn";
+  /** Who may mark criteria met. `ai` (default): the AI too, after checking them, with evidence. `user`: only the user. */
+  criteriaVerifier?: "ai" | "user";
   now?: () => string;
 }
 
@@ -97,7 +100,16 @@ const unmet = (text: string): Criterion => ({ text, met: false, met_at: null });
 /** Tolerates the pre-v8 shape (plain strings) so a half-migrated database still reads. */
 function parseCriteria(raw: string): Criterion[] {
   return (JSON.parse(raw) as unknown[]).map((c) =>
-    typeof c === "string" ? unmet(c) : { text: String((c as Criterion).text), met: Boolean((c as Criterion).met), met_at: (c as Criterion).met_at ?? null },
+    typeof c === "string"
+      ? unmet(c)
+      : {
+          text: String((c as Criterion).text),
+          met: Boolean((c as Criterion).met),
+          met_at: (c as Criterion).met_at ?? null,
+          // who/how only once met (and older rows have neither)
+          ...((c as Criterion).met_by ? { met_by: (c as Criterion).met_by } : {}),
+          ...((c as Criterion).evidence ? { evidence: (c as Criterion).evidence } : {}),
+        },
   );
 }
 
@@ -115,6 +127,7 @@ export function unmetCriteria(node: Pick<GraphNode, "acceptance">): { n: number;
 export class TraceRepo {
   readonly projectId: string;
   private readonly criteriaMode: "block" | "warn";
+  readonly criteriaVerifier: "ai" | "user";
   private readonly now: () => string;
 
   constructor(
@@ -123,6 +136,7 @@ export class TraceRepo {
   ) {
     this.projectId = opts.projectId;
     this.criteriaMode = opts.criteriaMode ?? "block";
+    this.criteriaVerifier = opts.criteriaVerifier ?? "ai";
     this.now = opts.now ?? (() => new Date().toISOString());
   }
 
@@ -751,8 +765,11 @@ export class TraceRepo {
           "criteria_unmet",
           `Node ${nodeId} has ${pending.length} unmet acceptance criteri${pending.length === 1 ? "on" : "a"}: ` +
             pending.map((p) => `[${p.n}] "${p.text}"`).join("; ") +
-            `. Only the user can mark criteria as met (in the app, or \`trace accept ${nodeId} ${pending.map((p) => p.n).join(",")}\` in their own terminal). ` +
-            `Tell them what to check, then call node_set_status again.`,
+            (this.criteriaVerifier === "ai"
+              ? `. Check each one yourself (run the tests or commands that prove it) and call criterion_verify with the evidence, then call node_set_status again. ` +
+                `If one cannot be checked or fails, fix the code; if it truly cannot be met, tell the user.`
+              : `. Only the user can mark criteria as met (in the app, or \`trace accept ${nodeId} ${pending.map((p) => p.n).join(",")}\` in their own terminal). ` +
+                `Tell them what to check, then call node_set_status again.`),
         );
       }
       this.run("UPDATE nodes SET status = ?, updated_at = ? WHERE id = ?", status, this.now(), nodeId);
@@ -774,10 +791,39 @@ export class TraceRepo {
         throw new TraceError("invalid_input", `Node ${nodeId} has no criterion ${index + 1} (it has ${node.acceptance.length})`);
       }
       if (crit.met !== met) {
-        const next = node.acceptance.map((c, i) => (i === index ? { ...c, met, met_at: met ? this.now() : null } : c));
+        const next = node.acceptance.map((c, i) =>
+          i === index ? (met ? { text: c.text, met, met_at: this.now(), met_by: "user" as const } : unmet(c.text)) : c,
+        );
         this.run("UPDATE nodes SET acceptance = ?, updated_at = ? WHERE id = ?", JSON.stringify(next), this.now(), nodeId);
         this.logEvent("criterion_marked", null, nodeId, `${met ? "met" : "unmet"}: ${crit.text}`);
       }
+      return this.requireNode(nodeId);
+    });
+  }
+
+  /**
+   * The AI marks one criterion (0-based `index`) met after checking it, saying how (`evidence`). Only on a node
+   * being worked on, and only when the project lets the AI verify. The user can still untick it.
+   */
+  verifyCriterion(nodeId: string, index: number, evidence: string, sessionId: string | null): GraphNode {
+    return tx(this.db, () => {
+      if (this.criteriaVerifier !== "ai") {
+        throw new TraceError("forbidden", "This project lets only the user mark acceptance criteria; tell them what to check.");
+      }
+      const node = this.requireNode(nodeId);
+      if (!WORKABLE_STATUSES.includes(node.status)) {
+        throw new TraceError("invalid_state", `Node ${nodeId} is ${node.status}; only an approved node being worked on can have its criteria verified`);
+      }
+      const crit = node.acceptance[index];
+      if (!Number.isInteger(index) || !crit) {
+        throw new TraceError("invalid_input", `Node ${nodeId} has no criterion ${index + 1} (it has ${node.acceptance.length})`);
+      }
+      const why = evidence.trim();
+      if (!why) throw new TraceError("invalid_input", "evidence is required: say how you checked the criterion");
+      if (crit.met) return node; // already met (by the user or earlier): keep who and when
+      const next = node.acceptance.map((c, i) => (i === index ? { ...c, met: true, met_at: this.now(), met_by: "ai" as const, evidence: why } : c));
+      this.run("UPDATE nodes SET acceptance = ?, updated_at = ? WHERE id = ?", JSON.stringify(next), this.now(), nodeId);
+      this.logEvent("criterion_verified", sessionId, nodeId, `${crit.text} — ${why}`);
       return this.requireNode(nodeId);
     });
   }

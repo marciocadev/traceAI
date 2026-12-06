@@ -55,7 +55,7 @@ function summarizeChange(c: GraphChange, includePatch: boolean) {
   };
 }
 
-export function registerTools(server: McpServer, repo: TraceRepo): void {
+export function registerTools(server: McpServer, repo: TraceRepo, criteriaVerifier: "ai" | "user" = "ai"): void {
   // One MCP process serves exactly one Claude Code session (and its subagents), so the first
   // explicit session id is bound to the process and used when later calls omit it.
   let bound: string | undefined;
@@ -145,11 +145,36 @@ export function registerTools(server: McpServer, repo: TraceRepo): void {
       title: "Mark progress on a node",
       description:
         "Set an approved node to `in_progress` or `done`. `done` is refused while acceptance criteria are unmet (the result lists them): " +
-        "only the user can mark criteria as met, so tell them what to check. You cannot approve or reject nodes either; that is the user's call.",
+        (criteriaVerifier === "ai"
+          ? "check each one yourself and record it with `criterion_verify` first. "
+          : "only the user can mark criteria as met, so tell them what to check. ") +
+        "You cannot approve or reject nodes; that is the user's call.",
       inputSchema: { node_id: z.string().min(1), status: ModelSettableStatus, session_id: sessionId },
     },
     guard((a: { node_id: string; status: ModelSettableStatus; session_id?: string }) => summarizeNode(repo.setStatus(a.node_id, a.status, resolve(a.session_id)))),
   );
+
+  if (criteriaVerifier === "ai") {
+    server.registerTool(
+      "criterion_verify",
+      {
+        title: "Record that an acceptance criterion is met",
+        description:
+          "After implementing a node, check each of its acceptance criteria yourself (run the tests, commands or requests that " +
+          "prove it) and call this once per criterion that holds, with `evidence`: what you ran and what you saw. Never mark a " +
+          "criterion you did not actually check; if it fails, fix the code first. The user sees the evidence and can untick it.",
+        inputSchema: {
+          node_id: z.string().min(1),
+          criterion: z.number().int().min(1).describe("1-based number of the criterion, as listed in unmet_criteria"),
+          evidence: z.string().min(1).max(2000).describe("How you checked it: command or test run and its outcome"),
+          session_id: sessionId,
+        },
+      },
+      guard((a: { node_id: string; criterion: number; evidence: string; session_id?: string }) =>
+        summarizeNode(repo.verifyCriterion(a.node_id, a.criterion - 1, a.evidence, resolve(a.session_id))),
+      ),
+    );
+  }
 
   server.registerTool(
     "change_annotate",

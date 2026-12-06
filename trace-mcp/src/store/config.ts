@@ -17,6 +17,10 @@ export const DEFAULT_IGNORE: readonly string[] = [
 export const CriteriaMode = z.enum(["block", "warn"]);
 export type CriteriaMode = z.infer<typeof CriteriaMode>;
 
+/** Who may mark acceptance criteria met: the AI too (after checking, with evidence), or only the user. */
+export const CriteriaVerifier = z.enum(["ai", "user"]);
+export type CriteriaVerifier = z.infer<typeof CriteriaVerifier>;
+
 const ConfigFile = z
   .object({
     scopeMode: ScopeMode.optional(),
@@ -24,6 +28,8 @@ const ConfigFile = z
     strict: z.boolean().optional(),
     /** What `node_set_status(done)` does when acceptance criteria are still unmet. */
     criteriaMode: CriteriaMode.optional(),
+    /** Who may mark criteria met: "ai" (default; the AI checks them itself) or "user" (only you). */
+    criteriaVerifier: CriteriaVerifier.optional(),
     /** Extra globs the Stop reconciliation skips (same dialect as node scopes). */
     ignore: z.array(z.string()).optional(),
     /** Set false to drop the built-in lockfile list and use only `ignore`. */
@@ -38,13 +44,14 @@ export interface TraceConfig {
   /** Fail closed: a PreToolUse failure denies the tool call. Default false (fail open). */
   strict: boolean;
   criteriaMode: CriteriaMode;
+  criteriaVerifier: CriteriaVerifier;
   /** Effective ignore list: built-in defaults (unless disabled) plus the project's own globs. */
   ignore: string[];
   /** Seconds a finished turn waits for the user to approve a pending proposal, then resumes the AI by itself. 0 = off. */
   waitForApproval: number;
 }
 
-export const DEFAULT_CONFIG: TraceConfig = { scopeMode: "warn", strict: false, criteriaMode: "block", ignore: [...DEFAULT_IGNORE], waitForApproval: 600 };
+export const DEFAULT_CONFIG: TraceConfig = { scopeMode: "warn", strict: false, criteriaMode: "block", criteriaVerifier: "ai", ignore: [...DEFAULT_IGNORE], waitForApproval: 600 };
 
 /**
  * Project settings from `.trace/config.json`, with `TRACE_SCOPE_MODE` and `TRACE_STRICT` overriding the file.
@@ -65,6 +72,7 @@ export function loadConfig(
         if (parsed.data.scopeMode) config.scopeMode = parsed.data.scopeMode;
         if (parsed.data.strict !== undefined) config.strict = parsed.data.strict;
         if (parsed.data.criteriaMode) config.criteriaMode = parsed.data.criteriaMode;
+        if (parsed.data.criteriaVerifier) config.criteriaVerifier = parsed.data.criteriaVerifier;
         if (parsed.data.waitForApproval !== undefined) config.waitForApproval = parsed.data.waitForApproval;
         const own: string[] = [];
         for (const g of parsed.data.ignore ?? []) {
@@ -94,6 +102,13 @@ export function loadConfig(
     const parsed = CriteriaMode.safeParse(crit);
     if (parsed.success) config.criteriaMode = parsed.data;
     else warnings.push(`TRACE_CRITERIA_MODE="${crit}" is not one of: ${CriteriaMode.options.join(", ")}`);
+  }
+
+  const verifier = env["TRACE_CRITERIA_VERIFIER"];
+  if (verifier) {
+    const parsed = CriteriaVerifier.safeParse(verifier);
+    if (parsed.success) config.criteriaVerifier = parsed.data;
+    else warnings.push(`TRACE_CRITERIA_VERIFIER="${verifier}" is not one of: ${CriteriaVerifier.options.join(", ")}`);
   }
 
   const fromEnv = env["TRACE_SCOPE_MODE"];

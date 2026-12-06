@@ -66,7 +66,11 @@ function instruction(
   if (approved.length) {
     parts.push(
       `Continue now, without waiting for another message: call node_activate with session_id="${sessionId}" for the first approved node ` +
-        "(respecting depends_on), implement it, call node_set_status done when it is finished, and go on to the next.",
+        "(respecting depends_on), implement it, " +
+        (repo.criteriaVerifier === "ai"
+          ? "then check each of its acceptance criteria yourself (run the tests or commands that prove it) and record each with criterion_verify and the evidence, fixing the code when one fails, "
+          : "") +
+        "call node_set_status done when it is finished, and go on to the next.",
     );
   }
   if (stillPending > 0) parts.push(`${stillPending} other proposal(s) still await approval; do not touch what they cover.`);

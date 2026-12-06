@@ -29,11 +29,12 @@ describe("MCP tools", () => {
   it("lists the expected tools and the graph resource", async () => {
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(names).toEqual(
-      ["change_annotate", "changes_list", "graph_amend", "graph_create", "graph_get", "node_activate", "node_set_status"],
+      ["change_annotate", "changes_list", "criterion_verify", "graph_amend", "graph_create", "graph_get", "node_activate", "node_set_status"],
     );
     expect(names).not.toContain("node_approve");
-    // Approving and reviewing are the user's acts: no tool may expose them, under any name.
-    expect(names.filter((n) => /approv|review|reject|accept|criteri|\bmet\b/i.test(n))).toEqual([]);
+    // Approving, rejecting and reviewing diffs are the user's acts: no tool may expose them, under any name.
+    // (Checking acceptance criteria is the AI's job by default: criterion_verify, with evidence.)
+    expect(names.filter((n) => /approv|review|reject|accept|\bmet\b/i.test(n))).toEqual([]);
     expect((await client.listResources()).resources.map((r) => r.uri)).toContain("graph://current");
   });
 
@@ -187,5 +188,26 @@ describe("MCP tools", () => {
     const g = JSON.parse((res.contents[0] as { text: string }).text);
     expect(g).toMatchObject({ schema_version: 1, project_id: "proj" });
     expect(g.nodes).toHaveLength(1);
+  });
+
+  it("criterion_verify records the evidence, and done follows", async () => {
+    const r = await call("graph_create", { prompt_text: "login", session_id: "S", new_nodes: [{ ref: "a", title: "Login", acceptance: ["401 on bad password"] }] });
+    repo.approveProposal(r.data.proposal_id);
+    await call("node_activate", { node_id: "R1", session_id: "S" });
+    const refused = await call("node_set_status", { node_id: "R1", status: "done" });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("criterion_verify");
+    const v = await call("criterion_verify", { node_id: "R1", criterion: 1, evidence: "curl -i: HTTP/1.1 401" });
+    expect(v.data.criteria).toEqual({ met: 1, total: 1 });
+    expect(repo.getNode("R1")!.acceptance[0]).toMatchObject({ met_by: "ai", evidence: "curl -i: HTTP/1.1 401" });
+    expect((await call("node_set_status", { node_id: "R1", status: "done" })).data.status).toBe("done");
+  });
+
+  it("a user-only project does not offer criterion_verify", async () => {
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await createServer(new TraceRepo(openDb(":memory:"), { projectId: "q", criteriaVerifier: "user" }), { criteriaVerifier: "user" }).connect(a);
+    const c = new Client({ name: "t", version: "0" });
+    await c.connect(b);
+    expect((await c.listTools()).tools.map((t) => t.name)).not.toContain("criterion_verify");
   });
 });

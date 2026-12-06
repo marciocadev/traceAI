@@ -51,6 +51,7 @@ describe("waitForDecision", () => {
     const pr = repo.createProposal({ prompt_text: "p", session_id: "A", new_nodes: [{ ref: "a", title: "A", acceptance: ["keep me", "drop me"] }] }).proposal_id;
     const msg = waitForDecision(repo, "A", 600, deps(() => repo.approveProposal(pr, { dropCriteria: { R1: [1] } })))!;
     expect(msg).toContain("[criteria the user kept: keep me]");
+    expect(msg).toContain("criterion_verify"); // the AI checks the criteria itself after implementing
     expect(msg).not.toContain("drop me");
   });
 
