@@ -14,8 +14,18 @@ npm run dev                           # browser, read-only demo data (http://loc
 ```
 
 Then "Open project…" and pick a folder that contains `.trace/graph.db` (run `trace init` there and start a
-Claude Code session). Needs `node` on PATH (override with `TRACE_NODE`); `TRACE_MCP_DIST` overrides the
+Claude Code session). From source it needs `node` on PATH (override with `TRACE_NODE`); `TRACE_MCP_DIST` overrides the
 location of `trace-mcp/dist`.
+
+## Installer
+
+```bash
+npm run tauri build        # runs `prepare:sidecar` first: bundles the bridge and a Node runtime
+```
+
+The installed app carries its own Node (`trace-node` sidecar) and the bridge (`bridge.mjs`), so Node need not be
+installed. The Node binary is per platform: build each platform's installer on that platform. Why, and the
+security review: [docs/decisions/0001-node-sidecar.md](../docs/decisions/0001-node-sidecar.md).
 
 ## How it works
 

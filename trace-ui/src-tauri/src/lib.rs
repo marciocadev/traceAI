@@ -44,12 +44,32 @@ struct AppState {
     watcher_gen: Arc<AtomicU64>,
 }
 
-/// Where the compiled `trace-mcp` lives. Override with TRACE_MCP_DIST (e.g. for packaged builds).
-fn trace_dist() -> PathBuf {
-    match std::env::var_os("TRACE_MCP_DIST") {
-        Some(p) => PathBuf::from(p),
-        None => Path::new(env!("CARGO_MANIFEST_DIR")).join("../../trace-mcp/dist"),
-    }
+/// Where the bridge script and the Node runtime come from.
+/// Packaged app: the bundled `bridge.mjs` resource and the `trace-node` sidecar next to the executable, so Node
+/// need not be installed. Development (or a missing bundle): `TRACE_MCP_DIST` / the sibling `trace-mcp/dist`
+/// and `node` from the PATH. `TRACE_NODE` always wins for the runtime.
+struct Runtime {
+    node: PathBuf,
+    script: PathBuf,
+}
+
+fn runtime(app: &AppHandle) -> Runtime {
+    use tauri::Manager;
+    let sidecar = std::env::current_exe().ok().and_then(|exe| {
+        let p = exe.parent()?.join(if cfg!(windows) { "trace-node.exe" } else { "trace-node" });
+        p.is_file().then_some(p)
+    });
+    let node = match std::env::var_os("TRACE_NODE") {
+        Some(n) => PathBuf::from(n),
+        None => sidecar.unwrap_or_else(|| PathBuf::from("node")),
+    };
+    let bundled = app.path().resource_dir().ok().map(|d| d.join("bridge.mjs")).filter(|p| p.is_file());
+    let script = match (std::env::var_os("TRACE_MCP_DIST"), bundled) {
+        (Some(d), _) => PathBuf::from(d).join("cli").join("bridge.js"),
+        (None, Some(b)) => b,
+        (None, None) => Path::new(env!("CARGO_MANIFEST_DIR")).join("../../trace-mcp/dist/cli/bridge.js"),
+    };
+    Runtime { node, script }
 }
 
 fn db_path(project: &Path) -> PathBuf {
@@ -98,8 +118,8 @@ fn start_watcher(app: AppHandle, project: PathBuf, gen: Arc<AtomicU64>) {
 }
 
 /// Spawns the Node bridge for `project`, sends `request` on stdin and returns its JSON answer.
-fn run_bridge(project: PathBuf, request: Value) -> Result<Value, Error> {
-    let script = trace_dist().join("cli").join("bridge.js");
+fn run_bridge(rt: Runtime, project: PathBuf, request: Value) -> Result<Value, Error> {
+    let Runtime { node, script } = rt;
     if !script.is_file() {
         return Err(Error::Msg(format!(
             "bridge.js not found in {}. Run `npm run build` in trace-mcp or set TRACE_MCP_DIST.",
@@ -107,7 +127,6 @@ fn run_bridge(project: PathBuf, request: Value) -> Result<Value, Error> {
         )));
     }
     let payload = serde_json::to_vec(&request)?;
-    let node = std::env::var("TRACE_NODE").unwrap_or_else(|_| "node".into());
     let mut cmd = Command::new(&node);
     cmd.arg(&script)
         .current_dir(&project)
@@ -122,7 +141,7 @@ fn run_bridge(project: PathBuf, request: Value) -> Result<Value, Error> {
     }
     let mut child = cmd
         .spawn()
-        .map_err(|e| Error::Msg(format!("Could not run `{node}` ({e}). Install Node or set TRACE_NODE.")))?;
+        .map_err(|e| Error::Msg(format!("Could not run `{}` ({e}). Install Node or set TRACE_NODE.", node.display())))?;
     child.stdin.take().expect("piped stdin").write_all(&payload)?;
     let out = child.wait_with_output()?;
     if out.stdout.is_empty() {
@@ -146,13 +165,14 @@ fn current_project(state: &State<'_, AppState>) -> Result<PathBuf, Error> {
 /// Runs one request through the Node bridge (the same TraceRepo code the MCP server and CLI use).
 /// The request travels on stdin as JSON: nothing from the UI ever reaches a shell or argv.
 #[tauri::command]
-async fn bridge(state: State<'_, AppState>, request: Value) -> Result<Value, Error> {
+async fn bridge(app: AppHandle, state: State<'_, AppState>, request: Value) -> Result<Value, Error> {
     let op = request.get("op").and_then(Value::as_str).unwrap_or_default();
     if !ALLOWED_OPS.contains(&op) {
         return Err(Error::Msg(format!("Operation not allowed: {op:?}")));
     }
     let project = current_project(&state)?;
-    tauri::async_runtime::spawn_blocking(move || run_bridge(project, request))
+    let rt = runtime(&app);
+    tauri::async_runtime::spawn_blocking(move || run_bridge(rt, project, request))
         .await
         .map_err(|e| Error::Msg(e.to_string()))?
 }
@@ -177,9 +197,10 @@ async fn export_report(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "trace".into());
+    let rt = runtime(&app);
     tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>, Error> {
         let request = serde_json::json!({ "op": "report", "args": { "format": ext, "omitContent": omit_content } });
-        let res = run_bridge(project, request)?;
+        let res = run_bridge(rt, project, request)?;
         if res.get("ok").and_then(Value::as_bool) != Some(true) {
             let msg = res.pointer("/error/message").and_then(Value::as_str).unwrap_or("export failed");
             return Err(Error::Msg(msg.to_string()));

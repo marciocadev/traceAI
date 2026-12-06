@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "prepare:sidecar": "node scripts/prepare-sidecar.mjs"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.4",
