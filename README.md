@@ -156,6 +156,20 @@ At the end of every turn, traceAI looks at what git says changed and records any
 
 Ignoring only applies to the end-of-turn reconciliation. A file the AI edited through `Edit`/`Write` is always recorded, even if it matches. Skipped files are not hidden: `trace changes` ends with "(N file(s) ignored by the config: ...)".
 
+## Commits and PR reports
+
+The requirement → diff link normally lives only in the local database. To keep it after you commit, install the git hooks (opt-in):
+
+```bash
+trace init --git-hook
+```
+
+- `prepare-commit-msg` appends `Trace-Node: R2, R3` to the message, naming only the nodes behind the files **staged** for that commit, so a partial commit does not claim the rest.
+- `post-commit` records which commit carried each change; the app shows each node's commits in its detail.
+- Both hooks are fail-safe (`|| true`): tracing can never block a commit. An existing hook of yours is kept, and our block is added once between `# trace:begin` / `# trace:end`.
+
+`trace report [--since <ref>]` prints Markdown for a PR description: each requirement with its criteria, review progress, commits and files; a section for changes **off the plan** (no requirement); and requirements with no code (a `done` node with no changes is flagged). With `--since`, only changes carried by commits after that ref are included, plus ones not committed yet.
+
 ## Acceptance criteria
 
 A node's acceptance criteria are checkboxes that **only you** can tick, so a node cannot reach `done` on the AI's word alone.

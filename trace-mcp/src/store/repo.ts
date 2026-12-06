@@ -184,6 +184,7 @@ export class TraceRepo {
       ts: r["ts"] as string,
       out_of_scope: Boolean(r["out_of_scope"]),
       reviewed_at: (r["reviewed_at"] as string | null) ?? null,
+      commit_sha: (r["commit_sha"] as string | null) ?? null,
       has_content: Boolean(r["has_content"]),
       content_skipped: ((r["content_skipped"] as string | null) ?? null) as ContentSkipped | null,
     };
@@ -823,6 +824,29 @@ export class TraceRepo {
       out[id] = { before: side("before"), after: side("after") };
     }
     return out;
+  }
+
+  // ------------------------------------------------------------------ commits
+
+  /** Nodes whose not-yet-committed changes touch any of `files`: what a commit of those files carries. */
+  pendingNodesForFiles(files: string[]): string[] {
+    if (files.length === 0) return [];
+    const marks = files.map(() => "?").join(",");
+    return this.all(
+      `SELECT DISTINCT node_id FROM changes WHERE commit_sha IS NULL AND node_id IS NOT NULL AND file IN (${marks}) ORDER BY node_id`,
+      ...files,
+    ).map((r) => r["node_id"] as string);
+  }
+
+  /** Marks the not-yet-committed changes of `files` as carried by commit `sha`. Returns how many. */
+  linkCommit(sha: string, files: string[]): number {
+    if (files.length === 0) return 0;
+    const marks = files.map(() => "?").join(",");
+    return tx(this.db, () => {
+      const n = (this.get(`SELECT COUNT(*) AS n FROM changes WHERE commit_sha IS NULL AND file IN (${marks})`, ...files)?.["n"] as number) ?? 0;
+      this.run(`UPDATE changes SET commit_sha = ? WHERE commit_sha IS NULL AND file IN (${marks})`, sha, ...files);
+      return n;
+    });
   }
 
   // ------------------------------------------------------------------ hook errors

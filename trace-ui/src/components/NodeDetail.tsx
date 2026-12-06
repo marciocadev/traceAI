@@ -45,6 +45,7 @@ function CriterionRow({ criterion, disabled, onToggle }: { criterion: Criterion;
 export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer, onReview, onReviewNode, onCriterion }: Props) {
   const changes = [...(index.changesByNode.get(node.id) ?? [])].reverse();
   const stats = index.statsByNode.get(node.id);
+  const commits = [...new Set(changes.flatMap((c) => (c.commit_sha ? [c.commit_sha] : [])))];
   const metCount = node.acceptance.filter((c) => c.met).length;
   // Proposed nodes are not approved yet and finished-with nodes are frozen: the server refuses both.
   const locked = node.status === "proposed" || STATUS[node.status].inactive;
@@ -153,6 +154,19 @@ export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer,
               </li>
             ))}
           </ul>
+        </Section>
+      )}
+
+      {commits.length > 0 && (
+        <Section title="Commits">
+          <p className="flex flex-wrap gap-1.5">
+            {commits.map((sha) => (
+              <code key={sha} className="rounded-md border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 text-xs dark:border-zinc-700 dark:bg-zinc-800" title={sha}>{sha.slice(0, 7)}</code>
+            ))}
+          </p>
+          {changes.some((c) => c.commit_sha === null) && (
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">{changes.filter((c) => c.commit_sha === null).length} change(s) not committed yet.</p>
+          )}
         </Section>
       )}
 

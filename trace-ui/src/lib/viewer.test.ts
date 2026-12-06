@@ -5,7 +5,7 @@ import type { ChangeContent, GraphChange } from "./types";
 const ch = (id: string, file: string, has_content = true): GraphChange => ({
   id, node_id: "R1", attribution: "active", session_id: "S", tool: "Edit", file, operation: "modify", patch: "",
   before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: "2026-12-06T10:00:00Z",
-  has_content, content_skipped: has_content ? null : "binary", out_of_scope: false, reviewed_at: null,
+  has_content, content_skipped: has_content ? null : "binary", out_of_scope: false, reviewed_at: null, commit_sha: null,
 });
 const side = (text: string | null) => ({ exists: text !== null, text, skipped: null });
 

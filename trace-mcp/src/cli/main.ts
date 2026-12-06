@@ -27,6 +27,12 @@ if (argv[0] === "init") {
   const target = resolveProject({ dir }).projectDir;
   const distDir = dirname(dirname(fileURLToPath(import.meta.url)));
   const { written } = runInit(target, distDir);
+  if (argv.includes("--git-hook")) {
+    const { installGitHooks } = await import("../commits.js");
+    const hooks = installGitHooks(target, distDir);
+    if (hooks) written.push(...hooks);
+    else process.stderr.write("trace: --git-hook skipped: this folder is not a git repository.\n");
+  }
   process.stdout.write(`trace initialised in ${target}\n${written.map((w) => `  wrote ${w}`).join("\n")}\n` +
     `Restart Claude Code, then approve the "trace" MCP server when prompted.\n`);
   process.exit(0);
@@ -40,4 +46,5 @@ process.exitCode = runCommand(argv, repo, {
   out: (s) => process.stdout.write(s),
   err: (s) => process.stderr.write(s),
   isTTY: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+  projectDir: loc.projectDir,
 });

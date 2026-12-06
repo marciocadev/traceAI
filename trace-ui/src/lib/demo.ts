@@ -8,7 +8,7 @@ const node = (id: string, title: string, status: GraphNode["status"], depends_on
 });
 const change = (id: string, node_id: string | null, file: string, patch: string, extra: Partial<GraphChange> = {}): GraphChange => ({
   id, node_id, attribution: node_id ? "active" : "unattributed", session_id: "sess-demo-1", tool: "Edit", file, operation: "modify",
-  patch, before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: T(10), has_content: false, content_skipped: null, out_of_scope: false, reviewed_at: null, ...extra,
+  patch, before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: T(10), has_content: false, content_skipped: null, out_of_scope: false, reviewed_at: null, commit_sha: null, ...extra,
 });
 
 const crit = (text: string, met = false) => ({ text, met, met_at: met ? T(8) : null });
@@ -46,7 +46,7 @@ export const demoGraph: ExportedGraph = {
     { id: "V1", node_id: "R3", proposal_id: "PR2", action: "update", title: "Rotating refresh token", description: null, depends_on: null, acceptance: ["invalidates the previous token on every use"], scope: null, reason: null, superseded_by: null, state: "pending", created_at: T(20) },
   ],
   changes: [
-    change("C1", "R1", "src/auth/user.ts", "--- a/src/auth/user.ts\n+++ b/src/auth/user.ts\n@@ -1,4 +1,9 @@\n export interface User {\n   id: string;\n-  password: string;\n+  email: string;\n+  passwordHash: string;\n }\n+\n+export async function hash(pw: string) {\n+  return bcrypt.hash(pw, 12);\n+}\n", { tool: "Edit", operation: "modify", attribution: "declared", rationale: "Hash em vez de texto puro", has_content: true , reviewed_at: T(11) }),
+    change("C1", "R1", "src/auth/user.ts", "--- a/src/auth/user.ts\n+++ b/src/auth/user.ts\n@@ -1,4 +1,9 @@\n export interface User {\n   id: string;\n-  password: string;\n+  email: string;\n+  passwordHash: string;\n }\n+\n+export async function hash(pw: string) {\n+  return bcrypt.hash(pw, 12);\n+}\n", { commit_sha: "9f3c2a1d4e5b6a7c8d9e0f1a2b3c4d5e6f708192", tool: "Edit", operation: "modify", attribution: "declared", rationale: "Hash em vez de texto puro", has_content: true , reviewed_at: T(11) }),
     change("C2", "R4", "src/auth/types.ts", "--- /dev/null\n+++ b/src/auth/types.ts\n@@ -0,0 +1,3 @@\n+export type JwtPayload = {\n+  sub: string;\n+};\n", { tool: "Write", operation: "create" , reviewed_at: T(11) }),
     change("C3", "R2", "src/routes/login.ts", "--- a/src/routes/login.ts\n+++ b/src/routes/login.ts\n@@ -8,6 +8,12 @@ router.post(\"/login\", async (req, res) => {\n   const user = await users.find(req.body.email);\n-  res.json({ ok: true });\n+  if (!user || !(await verify(req.body.password, user.passwordHash))) {\n+    return res.status(401).json({ error: \"invalid\" });\n+  }\n+  const token = sign({ sub: user.id }, SECRET, { expiresIn: \"15m\" });\n+  res.json({ token });\n });\n", { has_content: true , reviewed_at: T(11) }),
     change("C6", "R2", "src/routes/login.ts", "--- a/src/routes/login.ts\n+++ b/src/routes/login.ts\n@@ -1,3 +1,4 @@\n import { Router } from \"express\";\n+import { rateLimit } from \"../middleware/rate-limit\";\n import { sign, verify } from \"../auth/jwt\";\n import { users } from \"../db/users\";\n", { has_content: true, ts: T(12) }),

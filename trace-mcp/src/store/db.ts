@@ -145,6 +145,11 @@ const MIGRATIONS: string[] = [
     FROM json_each(nodes.acceptance)
   );
   `,
+  // v9: the git commit that carried each change (set by the post-commit hook; NULL = not committed yet)
+  `
+  ALTER TABLE changes ADD COLUMN commit_sha TEXT;
+  CREATE INDEX changes_commit ON changes(commit_sha);
+  `,
 ];
 
 export function openDb(path: string): DatabaseSync {

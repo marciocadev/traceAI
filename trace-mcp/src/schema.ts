@@ -163,6 +163,8 @@ export const GraphChange = z.object({
   out_of_scope: z.boolean(),
   /** When the user marked this diff as reviewed; null = still to review. Only the UI/CLI can set it. */
   reviewed_at: z.string().nullable(),
+  /** The git commit that carried this change; null until it is committed (needs `trace init --git-hook`). */
+  commit_sha: z.string().nullable(),
 });
 export type GraphChange = z.infer<typeof GraphChange>;
 
