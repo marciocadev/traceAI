@@ -73,7 +73,7 @@ export function renderMarkdown(graph: ExportedGraph, opts: RenderOptions = {}): 
     if (n.scope.length) L.push(`Scope: ${n.scope.map((s) => `\`${s}\``).join(", ")}`, "");
     if (n.acceptance.length) {
       L.push("Acceptance criteria:");
-      for (const a of n.acceptance) L.push(`- [${a.met ? "x" : " "}] ${a.text}`);
+      for (const a of n.acceptance) L.push(`- [${a.met ? "x" : " "}] ${a.text}${a.met_by === "ai" ? ` _(verified by the AI: ${a.evidence ?? ""})_` : ""}`);
       L.push("");
     }
     const cs = changesOf(graph, n.id);
@@ -173,7 +173,7 @@ export function renderHtml(graph: ExportedGraph, opts: RenderOptions = {}): stri
     return `<section id="${esc(n.id)}"><h3>${esc(n.id)}: ${esc(n.title)} <span class="pill" style="border-color:${STATUS_COLOR[n.status] ?? "#6b7280"}">${esc(n.status.replace("_", " "))}</span></h3>` +
       (n.description ? `<p>${esc(n.description)}</p>` : "") +
       (n.depends_on.length ? `<p><small>Depends on: ${n.depends_on.map((d) => `<a href="#${esc(d)}">${esc(d)}</a>`).join(", ")}</small></p>` : "") +
-      (n.acceptance.length ? `<ul class="crit">${n.acceptance.map((a) => `<li>${a.met ? "☑" : "☐"} ${esc(a.text)}</li>`).join("")}</ul>` : "") +
+      (n.acceptance.length ? `<ul class="crit">${n.acceptance.map((a) => `<li>${a.met ? "☑" : "☐"} ${esc(a.text)}${a.met_by === "ai" ? ` <small>(verified by the AI: ${esc(a.evidence ?? "")})</small>` : ""}</li>`).join("")}</ul>` : "") +
       (cs.length ? `<ul class="changes">${cs.map((c) => htmlChange(c, opts)).join("")}</ul>` : `<p><small>No changes.</small></p>`) +
       `</section>`;
   });

@@ -36,7 +36,18 @@ function CriterionRow({ criterion, disabled, onToggle }: { criterion: Criterion;
           }}
         />
         <span className={criterion.met ? "text-zinc-500 line-through dark:text-zinc-400" : ""}>{criterion.text}</span>
+        {criterion.met && criterion.met_by === "ai" && (
+          <span
+            className="ml-auto shrink-0 rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300"
+            title="The AI checked this itself. Untick it if you disagree."
+          >
+            verified by AI
+          </span>
+        )}
       </label>
+      {criterion.met && criterion.met_by === "ai" && criterion.evidence && (
+        <p className="ml-6 whitespace-pre-wrap font-mono text-[11px] text-zinc-500 dark:text-zinc-400">{criterion.evidence}</p>
+      )}
       {error && <p role="alert" className="ml-6 text-[11px] text-rose-600 dark:text-rose-300">{error}</p>}
     </li>
   );
@@ -97,7 +108,7 @@ export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer,
           aside={
             <span
               className={cx("font-mono text-[11px]", metCount === node.acceptance.length ? "text-emerald-600 dark:text-emerald-400" : "text-zinc-500")}
-              title="The AI cannot mark these: only you decide whether a criterion is met"
+              title="The AI checks these itself and shows its evidence; untick any you disagree with"
             >
               {metCount} of {node.acceptance.length} met
             </span>

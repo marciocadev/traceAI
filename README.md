@@ -51,7 +51,7 @@ cd ../trace-ui
 npm install
 ```
 
-The plugin's bundle (`plugin/dist`) is rebuilt with `npm run build:plugin` in `trace-mcp` and committed, since an installed plugin has no build step. Claude Code only fetches a plugin again when its **version** changes, so bump `version` in `plugin/.claude-plugin/plugin.json` whenever the bundle changes: the build refuses a changed bundle under the same version, and a test checks the committed bundle against `plugin/.bundle-hash.json`. Releases are automatic: every merged pull request bumps the version in all manifests (`feat…` → minor, label `release:major` or a `!` title → major, anything else → patch, label `release:skip` → none), commits `chore(release): vX.Y.Z`, tags it and publishes a GitHub release with generated notes (`.github/workflows/release.yml`, `scripts/bump-version.mjs`). Users update with `claude plugin marketplace update traceai` and `claude plugin update trace@traceai` (or the `/plugin` menu), then start a new session.
+The plugin's bundle (`plugin/dist`) is rebuilt with `npm run build:plugin` in `trace-mcp` and committed, since an installed plugin has no build step. A test checks the committed bundle against `plugin/.bundle-hash.json`, so it is always built from the committed source. Claude Code only fetches a plugin again when its **version** changes, and releases take care of that: every merged pull request bumps the version in all manifests (`feat…` → minor, label `release:major` or a `!` title → major, anything else → patch, label `release:skip` → none), commits `chore(release): vX.Y.Z`, tags it and publishes a GitHub release with generated notes (`.github/workflows/release.yml`, `scripts/bump-version.mjs`). Users update with `claude plugin marketplace update traceai` and `claude plugin update trace@traceai` (or the `/plugin` menu), then start a new session.
 
 Optional: put the `trace` command on your PATH with `npm link` inside `trace-mcp`. Without it, use `node /path/to/traceAI/trace-mcp/dist/cli/main.js` wherever the examples say `trace`.
 
@@ -193,10 +193,12 @@ trace init --git-hook
 
 ## Acceptance criteria
 
-A node's acceptance criteria are checkboxes that **only you** can tick, so a node cannot reach `done` on the AI's word alone.
+A node cannot reach `done` while any of its acceptance criteria is unmet. You choose the criteria when you approve (see above); after that, **Claude checks them itself**, without waiting for you:
 
-- Claude proposes the criteria as text; you tick them in the app (node detail, **Acceptance criteria**) or in your terminal: `trace accept R1 1,2` (numbers as shown by `trace show`; `--undo` unticks). There is no MCP tool for it, and the shell hook denies `trace accept`.
-- `node_set_status(done)` is **refused** while any criterion is unmet. The error lists the pending ones, so Claude can tell you what to check. A node with no criteria is not affected, and `in_progress` never needs them.
+- Once a node is implemented, Claude runs whatever proves each criterion (tests, commands, requests) and records it with the `criterion_verify` tool, giving the **evidence**: what it ran and what it saw. It is told never to mark one it did not check, and to fix the code when one fails. Then it marks the node `done` and goes on.
+- In the app (node detail, **Acceptance criteria**) a criterion checked by the AI shows **verified by AI** with its evidence underneath, and the Timeline records it. **Untick** any you disagree with: the node is then flagged as done without evidence, and you can tell Claude what is wrong. You can also tick criteria yourself, there or with `trace accept R1 1,2` in your terminal (numbers as shown by `trace show`; `--undo` unticks); the shell hook denies `trace accept` to the AI.
+- To keep criteria in your hands only, set `"criteriaVerifier": "user"` in `.trace/config.json` (or `TRACE_CRITERIA_VERIFIER=user`): the `criterion_verify` tool is not offered, and Claude tells you what to check instead.
+- `node_set_status(done)` is **refused** while any criterion is unmet; the error lists the pending ones. A node with no criteria is not affected, and `in_progress` never needs them.
 - To only warn instead, set `"criteriaMode": "warn"` in `.trace/config.json` (or `TRACE_CRITERIA_MODE=warn`): `done` goes through and the result still lists what is unmet.
 - When an approved amendment edits the criteria, those whose text did not change keep their ticks; new or reworded ones start unmet.
 - Progress shows on each node card (`☑ 1/2`) and in `trace nodes`.
@@ -211,7 +213,7 @@ While the app is in the background it shows a desktop notification when a **prop
 
 ### Timeline
 
-The **Timeline** tab replays how the AI got there, oldest first: session start, each proposal (with the prompt), your approvals and rejections, node activations and completions, the edits themselves, criteria you marked, reviews, and hook failures. Click an entry to open its node; filter by session (your own acts, which belong to no session, stay when they concern what that session proposed or worked on). Events are stored in the `events` table of `.trace/graph.db` from now on; history from before this version has no events, only the edits.
+The **Timeline** tab replays how the AI got there, oldest first: session start, each proposal (with the prompt), your approvals and rejections, node activations and completions, the edits themselves, criteria you marked or the AI verified, reviews, and hook failures. Click an entry to open its node; filter by session (your own acts, which belong to no session, stay when they concern what that session proposed or worked on). Events are stored in the `events` table of `.trace/graph.db` from now on; history from before this version has no events, only the edits.
 
 ### Search, filters and list view
 

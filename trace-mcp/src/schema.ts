@@ -116,11 +116,18 @@ export type ProposalInput = z.input<typeof ProposalInput>;
 
 // ---- Persisted / exported shapes ----
 
-/** One acceptance criterion. Only the user can set `met`; the model proposes the text. */
+/**
+ * One acceptance criterion. The model proposes the text; it is marked met by the user, or by the AI after it
+ * checked it (with `evidence` of how), unless the project reserves that to the user (`criteriaVerifier`).
+ */
 export const Criterion = z.object({
   text: z.string(),
   met: z.boolean(),
   met_at: z.string().nullable(),
+  /** Who marked it met: the user, or the AI after verifying it. Null while unmet (and for old data). */
+  met_by: z.enum(["user", "ai"]).nullable().optional(),
+  /** How the AI checked it (command run, test, observation). Only for `met_by: "ai"`. */
+  evidence: z.string().nullable().optional(),
 });
 export type Criterion = z.infer<typeof Criterion>;
 
@@ -236,6 +243,7 @@ export const EventKind = z.enum([
   "criterion_marked",
   "reviewed",
   "ai_resumed",
+  "criterion_verified",
 ]);
 export type EventKind = z.infer<typeof EventKind>;
 

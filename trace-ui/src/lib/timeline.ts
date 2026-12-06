@@ -30,6 +30,7 @@ function eventText(e: GraphEvent): string {
     case "ai_resumed": return `The AI was told about ${ref} and carried on`;
     case "node_activated": return `Started working on ${ref}`;
     case "node_status": return `Marked ${ref} ${e.detail === "done" ? "done" : (e.detail ?? "").replace("_", " ")}`;
+    case "criterion_verified": return `The AI verified a criterion of ${ref}${e.detail ? `: ${e.detail}` : ""}`;
     case "criterion_marked": return `You marked a criterion of ${ref} ${e.detail ?? ""}`.trim();
     case "reviewed": return `You ${e.detail?.startsWith("unreviewed") ? "un-reviewed" : "reviewed"} diffs${ref ? ` of ${ref}` : ""}`;
   }

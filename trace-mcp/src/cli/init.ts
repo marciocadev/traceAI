@@ -21,8 +21,10 @@ This project ties every code change to the requirement that justifies it. Rules:
 3. With the node approved, call \`node_activate\` (with the \`session_id\` given at the start of the session) before each
    group of edits. Edit/Write are blocked without an active node.
 4. If the work needs something outside the graph, propose a \`kind: "implicit"\` node via \`graph_amend\` **before** editing.
-5. When a node is finished, call \`node_set_status\` with \`done\`. If it has acceptance criteria, \`done\` is refused until the
-   user marks them as met: tell them what to check and do not retry. If a change ended up with no node, use \`change_annotate\`.
+5. When a node is implemented, check each of its acceptance criteria yourself (run the tests or commands that prove it) and
+   record each one that holds with \`criterion_verify\`, saying what you ran and saw. Fix the code when one fails; never mark one
+   you did not check. Then call \`node_set_status\` with \`done\`. If \`criterion_verify\` is not available, the project leaves
+   criteria to the user: tell them what to check. If a change ended up with no node, use \`change_annotate\`.
 6. Do not use the shell to touch \`.trace/\` or to approve/reject proposals.`;
 
 export const CLAUDE_MD_BLOCK = `${CLAUDE_MD_BEGIN}

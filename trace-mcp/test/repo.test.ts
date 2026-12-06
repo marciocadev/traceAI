@@ -501,7 +501,7 @@ describe("review marks", () => {
 });
 
 describe("acceptance criteria", () => {
-  const withCriteria = (opts: { criteriaMode?: "block" | "warn" } = {}) => {
+  const withCriteria = (opts: { criteriaMode?: "block" | "warn"; criteriaVerifier?: "ai" | "user" } = {}) => {
     repo = new TraceRepo(openDb(":memory:"), { projectId: "p", ...opts });
     const p = repo.createProposal({
       prompt_text: "login", session_id: S,
@@ -538,8 +538,8 @@ describe("acceptance criteria", () => {
     expect(code(() => repo.setCriterion("R2", 0, true))).toBe("invalid_state");
   });
 
-  it("done is refused while criteria are unmet, naming them and who can fix it", () => {
-    withCriteria();
+  it("done is refused while criteria are unmet, naming them and who can fix it (user-only project)", () => {
+    withCriteria({ criteriaVerifier: "user" });
     repo.setCriterion("R1", 1, true);
     let msg = "";
     try {
@@ -552,6 +552,51 @@ describe("acceptance criteria", () => {
     expect(msg).not.toContain("token expires");
     expect(msg).toContain("trace accept R1 1");
     expect(repo.getNode("R1")!.status).toBe("approved");
+  });
+
+  it("by default the refusal tells the AI to check the criteria itself", () => {
+    withCriteria();
+    try {
+      repo.setStatus("R1", "done");
+      expect.fail("should refuse");
+    } catch (e) {
+      expect((e as Error).message).toContain("criterion_verify");
+      expect((e as Error).message).not.toContain("trace accept");
+    }
+  });
+
+  it("the AI verifies criteria with evidence, then done goes through", () => {
+    withCriteria();
+    repo.activate(S, "R1");
+    const n = repo.verifyCriterion("R1", 0, "  npm test auth: 401 returned  ", S);
+    expect(n.acceptance[0]).toMatchObject({ met: true, met_by: "ai", evidence: "npm test auth: 401 returned" });
+    expect(n.acceptance[0]!.met_at).not.toBeNull();
+    repo.verifyCriterion("R1", 1, "jwt exp = iat + 900", S);
+    expect(repo.setStatus("R1", "done", S).status).toBe("done");
+    const ev = repo.listEvents().filter((e) => e.kind === "criterion_verified");
+    expect(ev.map((e) => [e.ref, e.session_id])).toEqual([["R1", S], ["R1", S]]);
+    expect(ev[0]!.detail).toContain("401 on wrong password");
+  });
+
+  it("the user can untick what the AI verified, and keeps their own ticks", () => {
+    withCriteria();
+    repo.verifyCriterion("R1", 0, "checked", S);
+    expect(repo.setCriterion("R1", 0, false).acceptance[0]).toEqual({ text: "401 on wrong password", met: false, met_at: null });
+    repo.setCriterion("R1", 1, true);
+    const kept = repo.verifyCriterion("R1", 1, "again", S).acceptance[1]!;
+    expect(kept).toMatchObject({ met_by: "user" }); // already met by the user: not overwritten
+    expect(kept.evidence).toBeUndefined();
+  });
+
+  it("refuses AI verification without evidence, on unworkable nodes, or when the project reserves it to the user", () => {
+    withCriteria();
+    expect(code(() => repo.verifyCriterion("R1", 0, "   ", S))).toBe("invalid_input");
+    expect(code(() => repo.verifyCriterion("R1", 5, "x", S))).toBe("invalid_input");
+    const p = repo.createProposal({ prompt_text: "x", session_id: S, new_nodes: [{ ref: "c", title: "Later", acceptance: ["x"] }] });
+    expect(code(() => repo.verifyCriterion("R3", 0, "x", S))).toBe("invalid_state"); // still proposed
+    expect(p.proposal_id).toBe("PR2");
+    withCriteria({ criteriaVerifier: "user" });
+    expect(code(() => repo.verifyCriterion("R1", 0, "x", S))).toBe("forbidden");
   });
 
   it("done works once every criterion is met, and for nodes without criteria", () => {

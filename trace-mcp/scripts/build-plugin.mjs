@@ -3,7 +3,7 @@
 // because an installed plugin has no node_modules) and hooks/hooks.json from the same spec `trace init` uses.
 // The output is committed: installing from git runs no build step.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,16 +23,12 @@ const { pluginHooks } = await import(join(root, "dist", "cli", "init.js"));
 mkdirSync(join(plugin, "hooks"), { recursive: true });
 writeFileSync(join(plugin, "hooks", "hooks.json"), JSON.stringify(pluginHooks(), null, 2) + "\n");
 
-// Claude Code only fetches a plugin again when its version changes: a new bundle under an old version never
-// reaches users (`plugin update` says "already at the latest version"). Refuse that here.
+// The stamp lets a test prove the committed bundle was built from the committed source. The version itself is
+// bumped by the release workflow on every merge (scripts/bump-version.mjs), which is what makes
+// `claude plugin update` fetch the new bundle.
 const { bundleHash } = await import(join(root, "scripts", "plugin-hash.mjs"));
 const manifest = JSON.parse(readFileSync(join(plugin, ".claude-plugin", "plugin.json"), "utf8"));
 const stampFile = join(plugin, ".bundle-hash.json");
-const stamp = existsSync(stampFile) ? JSON.parse(readFileSync(stampFile, "utf8")) : null;
 const hash = bundleHash(plugin);
-if (stamp && stamp.hash !== hash && stamp.version === manifest.version) {
-  console.error(`The plugin bundle changed but plugin.json is still ${manifest.version}. Bump "version" in plugin/.claude-plugin/plugin.json, then build again.`);
-  process.exit(1);
-}
 writeFileSync(stampFile, JSON.stringify({ version: manifest.version, hash }, null, 2) + "\n");
 console.log("plugin built in", plugin, `(v${manifest.version})`);
