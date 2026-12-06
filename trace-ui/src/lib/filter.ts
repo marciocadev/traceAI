@@ -26,11 +26,8 @@ const terms = (q: string): string[] => q.toLowerCase().split(/\s+/).filter(Boole
 
 const statsOf = (idx: GraphIndex, id: string): NodeStats => idx.statsByNode.get(id) ?? EMPTY_STATS;
 
-function sessionsOf(idx: GraphIndex, nodeId: string): Set<string> {
-  const s = new Set((idx.changesByNode.get(nodeId) ?? []).map((c) => c.session_id));
-  for (const id of idx.sessionsByNode.get(nodeId) ?? []) s.add(id);
-  return s;
-}
+const NONE: ReadonlySet<string> = new Set();
+const sessionsOf = (idx: GraphIndex, nodeId: string): ReadonlySet<string> => idx.workedByNode.get(nodeId) ?? NONE;
 
 export function matchNode(idx: GraphIndex, node: GraphNode, f: NodeFilter): boolean {
   const stats = statsOf(idx, node.id);

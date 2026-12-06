@@ -15,7 +15,15 @@ const change = (id: string, node_id: string | null, file: string, over: Partial<
 });
 
 const graph: ExportedGraph = {
-  schema_version: 1, project_id: "p", exported_at: T, prompts: [], proposals: [], revisions: [], hook_errors: [], events: [], permissions: [], active_nodes: {},
+  schema_version: 1, project_id: "p", exported_at: T, hook_errors: [], permissions: [], active_nodes: {},
+  prompts: [
+    { id: "P1", text: "login", session_id: "A", created_at: T },
+  ],
+  proposals: [
+    { id: "PR1", prompt_id: "P1", status: "approved", created_at: T, decided_at: T },
+  ],
+  revisions: [],
+  events: [],
   sessions: [{ id: "B", cwd: null, started_at: T, last_seen_at: T, ended_at: null, active_node: "R3" }],
   nodes: [
     node("R1", "Login endpoint", "done", { description: "returns a JWT" }),
@@ -68,9 +76,24 @@ describe("filters", () => {
     expect(ids({ status: "done", kind: "implicit" })).toEqual([]);
   });
 
-  it("session: nodes it edited or holds as active", () => {
-    expect(ids({ session: "A" })).toEqual(["R1", "R2"]);
+  it("session: nodes it proposed, edited, acted on or holds as active", () => {
+    expect(ids({ session: "A" })).toEqual(["R1", "R10", "R2", "R3"]); // A's prompt P1 proposed R1, R2, R3, R10
     expect(ids({ session: "B" })).toEqual(["R2", "R3"]); // C3 edited R2; R3 is B's active node
+
+    // A constraint with no code: proposed by session C, marked done by session D. Before, no session filter showed it.
+    const g: ExportedGraph = {
+      ...graph,
+      prompts: [...graph.prompts, { id: "P2", text: "keep the API", session_id: "C", created_at: T }],
+      proposals: [...graph.proposals, { id: "PR2", prompt_id: "P2", status: "approved", created_at: T, decided_at: T }],
+      nodes: [...graph.nodes, node("R11", "Do not change the public API", "done", { kind: "constraint", prompt_id: "P2", proposal_id: "PR2" })],
+      events: [{ id: 1, ts: T, session_id: "D", kind: "node_status", ref: "R11", detail: "done" }],
+    };
+    const gi = indexGraph(g);
+    const in_ = (session: string, kind: NodeFilter["kind"] = "") => [...(matchingIds(gi, { ...EMPTY_FILTER, session, kind }) ?? [])].sort();
+    expect(in_("C")).toEqual(["R11"]);
+    expect(in_("D")).toEqual(["R11"]);
+    expect(in_("C", "constraint")).toEqual(["R11"]);
+    expect(in_("A", "constraint")).toEqual([]);
   });
 
   it("pending review and no changes", () => {
