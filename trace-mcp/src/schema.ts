@@ -224,6 +224,31 @@ export const GraphHookError = z.object({
 });
 export type GraphHookError = z.infer<typeof GraphHookError>;
 
+export const EventKind = z.enum([
+  "session_start",
+  "session_end",
+  "proposal_created",
+  "proposal_approved",
+  "proposal_rejected",
+  "node_activated",
+  "node_status",
+  "criterion_marked",
+  "reviewed",
+]);
+export type EventKind = z.infer<typeof EventKind>;
+
+/** One step of "how the AI got here". Human acts (approve, review...) have no session. Edits live in `changes`. */
+export const GraphEvent = z.object({
+  id: z.number().int(),
+  ts: z.string(),
+  session_id: z.string().nullable(),
+  kind: EventKind,
+  /** The node (Rn) or proposal (PRn) concerned. */
+  ref: z.string().nullable(),
+  detail: z.string().nullable(),
+});
+export type GraphEvent = z.infer<typeof GraphEvent>;
+
 export const ExportedGraph = z.object({
   schema_version: z.literal(SCHEMA_VERSION),
   project_id: z.string(),
@@ -236,5 +261,6 @@ export const ExportedGraph = z.object({
   sessions: z.array(GraphSession),
   active_nodes: z.record(z.string(), z.string()),
   hook_errors: z.array(GraphHookError),
+  events: z.array(GraphEvent),
 });
 export type ExportedGraph = z.infer<typeof ExportedGraph>;

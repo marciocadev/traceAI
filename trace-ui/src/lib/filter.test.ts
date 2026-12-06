@@ -15,7 +15,7 @@ const change = (id: string, node_id: string | null, file: string, over: Partial<
 });
 
 const graph: ExportedGraph = {
-  schema_version: 1, project_id: "p", exported_at: T, prompts: [], proposals: [], revisions: [], hook_errors: [], active_nodes: {},
+  schema_version: 1, project_id: "p", exported_at: T, prompts: [], proposals: [], revisions: [], hook_errors: [], events: [], active_nodes: {},
   sessions: [{ id: "B", cwd: null, started_at: T, last_seen_at: T, ended_at: null, active_node: "R3" }],
   nodes: [
     node("R1", "Login endpoint", "done", { description: "returns a JWT" }),
