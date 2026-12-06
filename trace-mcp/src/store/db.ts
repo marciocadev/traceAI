@@ -109,6 +109,12 @@ const MIGRATIONS: string[] = [
     after_skipped TEXT CHECK (after_skipped IN ('binary','too_large','sensitive'))
   );
   `,
+  // v4: per-node file scope (JSON array of globs) and the out-of-scope flag on changes
+  `
+  ALTER TABLE nodes ADD COLUMN scope TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE node_revisions ADD COLUMN scope TEXT;
+  ALTER TABLE changes ADD COLUMN out_of_scope INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function openDb(path: string): DatabaseSync {

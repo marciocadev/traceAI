@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
+import { loadConfig } from "../store/config.js";
 import { openDb } from "../store/db.js";
 import { resolveProject } from "../store/project.js";
 import { TraceRepo } from "../store/repo.js";
@@ -17,7 +18,9 @@ try {
   const input = JSON.parse(readFileSync(0, "utf8")) as HookInput;
   const loc = resolveProject({ cwd: input.cwd });
   const repo = new TraceRepo(openDb(loc.dbPath), { projectId: loc.projectId });
-  const res = handle(event, { repo, projectDir: loc.projectDir }, input);
+  const { config, warnings } = loadConfig(loc.projectDir);
+  for (const w of warnings) process.stderr.write(`trace-hook: ignoring bad config: ${w}\n`);
+  const res = handle(event, { repo, projectDir: loc.projectDir, config }, input);
   if (res.stdout) process.stdout.write(res.stdout);
   if (res.stderr) process.stderr.write(res.stderr);
   process.exitCode = res.exitCode;

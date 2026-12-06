@@ -141,6 +141,26 @@ describe("MCP tools", () => {
     expect(repo.getActive("sess-B")?.id).toBe("R2");
   });
 
+  it("accepts a scope on nodes, rejects bad globs, and shows the scope on activation", async () => {
+    const bad = await call("graph_create", { prompt_text: "p", new_nodes: [{ ref: "a", title: "A", scope: ["/abs/**"] }] });
+    expect(bad.isError).toBe(true);
+    await call("graph_create", { prompt_text: "p", new_nodes: [{ ref: "a", title: "A", scope: ["src/auth/**"] }] });
+    repo.approveProposal("PR1");
+    const r = await call("node_activate", { node_id: "R1", session_id: "s" });
+    expect(r.data.scope).toEqual(["src/auth/**"]);
+    const g = await call("graph_get", {});
+    expect(g.data.nodes[0].scope).toEqual(["src/auth/**"]);
+  });
+
+  it("graph_amend can propose a scope change", async () => {
+    await call("graph_create", { prompt_text: "p", new_nodes: [{ ref: "a", title: "A", scope: ["src/**"] }] });
+    repo.approveProposal("PR1");
+    const r = await call("graph_amend", { prompt_text: "amplia", updates: [{ node_id: "R1", scope: ["src/**", "infra/**"] }] });
+    expect(r.isError).toBe(false);
+    repo.approveProposal("PR2");
+    expect(repo.getNode("R1")?.scope).toEqual(["src/**", "infra/**"]);
+  });
+
   it("graph://current exports the full graph", async () => {
     await call("graph_create", { prompt_text: "p", new_nodes: [{ ref: "a", title: "A" }] });
     const res = await client.readResource({ uri: "graph://current" });

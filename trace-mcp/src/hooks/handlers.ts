@@ -1,5 +1,7 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { matchesScope } from "../scope.js";
 import { WORKABLE_STATUSES } from "../schema.js";
+import { DEFAULT_CONFIG, type TraceConfig } from "../store/config.js";
 import type { TraceRepo } from "../store/repo.js";
 import { captureBaseline, reconcile } from "./reconcile.js";
 import { describeChange, unifiedDiff } from "./diff.js";
@@ -27,6 +29,8 @@ export interface HookResult {
 export interface HookCtx {
   repo: TraceRepo;
   projectDir: string;
+  /** Project settings (`.trace/config.json`); defaults apply when omitted. */
+  config?: TraceConfig;
 }
 
 const OK: HookResult = { exitCode: 0 };
@@ -110,6 +114,16 @@ export function preToolUse(ctx: HookCtx, input: HookInput): HookResult {
   const gate = ctx.repo.checkGate(input.session_id);
   if (!gate.ok) return deny(gate.message);
 
+  // Scope: the node is approved, but is this file one it was approved to touch?
+  if (target && !matchesScope(gate.node.scope, target.rel) && (ctx.config ?? DEFAULT_CONFIG).scopeMode === "block") {
+    const n = gate.node;
+    return deny(
+      `${target.rel} is outside the scope of ${n.id} (${n.scope.join(", ")}). ` +
+        `If it belongs to another requirement, activate that node (node_activate). ` +
+        `If ${n.id} really needs this file, propose widening its scope with graph_amend (updates[].scope) and wait for the user's approval.`,
+    );
+  }
+
   if (target && input.tool_use_id) {
     try {
       saveSnapshot(ctx.projectDir, input.tool_use_id, target.abs);
@@ -165,8 +179,9 @@ export function postToolUse(ctx: HookCtx, input: HookInput): HookResult {
       : undefined,
   });
 
-  const note =
-    change.attribution === "unattributed"
+  const note = change.out_of_scope
+    ? `trace: ⚠ ${change.id} (${target.rel}) is OUTSIDE the scope of ${change.node_id}; it was recorded and flagged for the user. Activate the right node or propose widening this node's scope (graph_amend).`
+    : change.attribution === "unattributed"
       ? `trace: ${change.id} (${target.rel}) is NOT linked to any requirement node. Activate a node (node_activate) or propose one (graph_amend) and claim it with change_annotate.`
       : `trace: ${change.id} (${target.rel}) recorded on ${change.node_id} (${change.attribution}).`;
   return context("PostToolUse", note);

@@ -350,3 +350,76 @@ describe("change contents", () => {
     expect(repo.listChanges({ file: "a.ts" })).toHaveLength(1);
   });
 });
+
+describe("node scope", () => {
+  const propose = (scope: string[], extra: Record<string, unknown> = {}) => {
+    const p = repo.createProposal({
+      prompt_text: "x", session_id: "A",
+      new_nodes: [{ ref: "a", title: "Auth", scope }, { ref: "b", title: "Docs", scope: ["docs/**"] }],
+      ...extra,
+    });
+    repo.approveProposal(p.proposal_id);
+    return p;
+  };
+  const edit = (file: string, extra: Record<string, unknown> = {}) =>
+    repo.recordChange({ sessionId: "A", tool: "Edit", file, operation: "modify", patch: "-a\n+b\n", ...extra });
+
+  it("stores scope on proposed nodes and defaults to unrestricted", () => {
+    propose(["src/auth/**"]);
+    expect(repo.getNode("R1")?.scope).toEqual(["src/auth/**"]);
+    repo.createProposal({ prompt_text: "y", session_id: "A", new_nodes: [{ ref: "c", title: "C" }] });
+    expect(repo.getNode("R3")?.scope).toEqual([]);
+  });
+
+  it("rejects invalid globs at proposal time, leaving nothing behind", () => {
+    for (const bad of ["/etc/**", "../x", ""]) {
+      expect(code(() => repo.createProposal({ prompt_text: "x", session_id: "A", new_nodes: [{ ref: "a", title: "A", scope: [bad] }] }))).toBe("invalid_input");
+    }
+    expect(repo.listNodes()).toHaveLength(0);
+  });
+
+  it("flags changes outside the active node's scope, not inside it", () => {
+    propose(["src/auth/**"]);
+    repo.activate("A", "R1");
+    expect(edit("src/auth/login.ts").out_of_scope).toBe(false);
+    expect(edit("infra/ci.yml")).toMatchObject({ out_of_scope: true, node_id: "R1", attribution: "active" });
+    expect(repo.listChanges().map((c) => c.out_of_scope)).toEqual([false, true]);
+  });
+
+  it("applies to declared changes, and unrestricted or unattributed changes are never flagged", () => {
+    propose(["src/auth/**"]);
+    expect(edit("docs/readme.md", { nodeId: "R2" }).out_of_scope).toBe(false); // R2 owns docs/**
+    expect(edit("src/auth/x.ts", { nodeId: "R2" }).out_of_scope).toBe(true);
+    expect(edit("anything.ts").out_of_scope).toBe(false); // no active node => unattributed
+    repo.createProposal({ prompt_text: "y", session_id: "A", new_nodes: [{ ref: "c", title: "Free" }] });
+    repo.approveProposal("PR2");
+    repo.activate("A", "R3");
+    expect(edit("whatever/z.ts").out_of_scope).toBe(false); // empty scope
+  });
+
+  it("re-evaluates when a change is claimed by another node", () => {
+    propose(["src/auth/**"]);
+    const c = edit("docs/guide.md"); // unattributed
+    expect(repo.annotateChange(c.id, "R1").out_of_scope).toBe(true);
+    expect(repo.annotateChange(c.id, "R2").out_of_scope).toBe(false);
+  });
+
+  it("scope updates take effect only after approval", () => {
+    propose(["src/auth/**"]);
+    const p = repo.createProposal({ prompt_text: "amplia", session_id: "A", updates: [{ node_id: "R1", scope: ["src/auth/**", "infra/**"] }] });
+    expect(repo.getNode("R1")?.scope).toEqual(["src/auth/**"]);
+    expect(repo.exportGraph().revisions[0]?.scope).toEqual(["src/auth/**", "infra/**"]);
+    repo.approveProposal(p.proposal_id);
+    expect(repo.getNode("R1")?.scope).toEqual(["src/auth/**", "infra/**"]);
+    repo.activate("A", "R1");
+    expect(edit("infra/ci.yml").out_of_scope).toBe(false);
+  });
+
+  it("an update that omits scope leaves it alone; an empty scope lifts the restriction", () => {
+    propose(["src/auth/**"]);
+    repo.approveProposal(repo.createProposal({ prompt_text: "t", session_id: "A", updates: [{ node_id: "R1", title: "Auth v2" }] }).proposal_id);
+    expect(repo.getNode("R1")?.scope).toEqual(["src/auth/**"]);
+    repo.approveProposal(repo.createProposal({ prompt_text: "t", session_id: "A", updates: [{ node_id: "R1", scope: [] }] }).proposal_id);
+    expect(repo.getNode("R1")?.scope).toEqual([]);
+  });
+});

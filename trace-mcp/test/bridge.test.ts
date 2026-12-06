@@ -34,6 +34,15 @@ describe("bridge", () => {
     expect(r.ok && r.data.changes[0]).toMatchObject({ node_id: "R2", attribution: "declared" });
   });
 
+  it("flags a manual assignment that lands outside the node's scope", () => {
+    repo.createProposal({ prompt_text: "y", session_id: "A", new_nodes: [{ ref: "s", title: "Scoped", scope: ["src/**"] }] });
+    runBridge(repo, { op: "approve", args: { proposalId: "PR1" } });
+    runBridge(repo, { op: "approve", args: { proposalId: "PR2" } });
+    const c = repo.recordChange({ sessionId: "A", tool: "Edit", file: "infra/x.yml", operation: "modify", patch: "x" });
+    const r = runBridge(repo, { op: "assign_change", args: { changeId: c.id, nodeId: "R3" } });
+    expect(r.ok && r.data.changes[0]).toMatchObject({ node_id: "R3", out_of_scope: true });
+  });
+
   it("rejects malformed requests and unknown ops", () => {
     expect(runBridge(repo, { op: "drop_tables" })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     expect(runBridge(repo, { op: "approve", args: {} })).toMatchObject({ ok: false });

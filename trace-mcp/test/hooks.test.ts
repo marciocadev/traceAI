@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDb } from "../src/store/db.js";
 import { TraceRepo } from "../src/store/repo.js";
 import { handle, type HookCtx, type HookEvent, type HookInput } from "../src/hooks/handlers.js";
+import type { TraceConfig } from "../src/store/config.js";
 
 let dir: string;
 let repo: TraceRepo;
@@ -173,6 +174,65 @@ describe("PostToolUse capture", () => {
       ["src/x.ts", "R1", "A"],
       ["src/y.ts", "R2", "B"],
     ]);
+  });
+});
+
+describe("scope enforcement", () => {
+  const scoped = (mode: TraceConfig["scopeMode"]) => {
+    ctx = { repo, projectDir: dir, config: { scopeMode: mode } };
+    const p = repo.createProposal({ prompt_text: "x", session_id: "A", new_nodes: [{ ref: "s", title: "Scoped", scope: ["src/**"] }] });
+    repo.approveProposal(p.proposal_id);
+    repo.activate("A", "R3");
+  };
+
+  it("warn mode (default): allows an out-of-scope edit, flags it and tells the model", () => {
+    scoped("warn");
+    const { pre, post } = tool("A", "Write", "infra/ci.yml", () => write("infra/ci.yml", "x"));
+    expect(pre.stdout).toBeUndefined();
+    expect(post?.json?.additionalContext).toMatch(/OUTSIDE the scope of R3/);
+    expect(repo.listChanges()[0]).toMatchObject({ file: "infra/ci.yml", node_id: "R3", out_of_scope: true });
+  });
+
+  it("is the default when no config is given", () => {
+    ctx = { repo, projectDir: dir };
+    const p = repo.createProposal({ prompt_text: "x", session_id: "A", new_nodes: [{ ref: "s", title: "S", scope: ["src/**"] }] });
+    repo.approveProposal(p.proposal_id);
+    repo.activate("A", "R3");
+    expect(tool("A", "Write", "other.txt", () => write("other.txt", "x")).pre.stdout).toBeUndefined();
+    expect(repo.listChanges()[0]?.out_of_scope).toBe(true);
+  });
+
+  it("block mode: denies with an actionable reason and records nothing", () => {
+    scoped("block");
+    const { pre, post } = tool("A", "Write", "infra/ci.yml", () => write("infra/ci.yml", "x"));
+    expect(pre.json?.permissionDecision).toBe("deny");
+    expect(pre.json?.permissionDecisionReason).toContain("outside the scope of R3 (src/**)");
+    expect(pre.json?.permissionDecisionReason).toContain("graph_amend");
+    expect(post).toBeNull();
+    expect(repo.listChanges()).toHaveLength(0);
+  });
+
+  it("in-scope edits pass in both modes without a warning", () => {
+    for (const mode of ["warn", "block"] as const) {
+      scoped(mode);
+      const { pre, post } = tool("A", "Write", `src/${mode}.ts`, () => write(`src/${mode}.ts`, "x"));
+      expect(pre.stdout).toBeUndefined();
+      expect(post?.json?.additionalContext).toMatch(/recorded on R3/);
+      repo.endSession("A");
+    }
+    expect(repo.listChanges().every((c) => !c.out_of_scope)).toBe(true);
+  });
+
+  it("nodes without scope are unrestricted even in block mode", () => {
+    ctx = { repo, projectDir: dir, config: { scopeMode: "block" } };
+    repo.activate("A", "R1"); // seeded nodes have no scope
+    expect(tool("A", "Write", "anywhere/x.ts", () => write("anywhere/x.ts", "x")).pre.stdout).toBeUndefined();
+  });
+
+  it("the gate still comes first: no active node is denied for that reason", () => {
+    scoped("block");
+    const { pre } = tool("B", "Write", "src/a.ts", () => undefined);
+    expect(pre.json?.permissionDecisionReason).toMatch(/No active requirement node/);
   });
 });
 

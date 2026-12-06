@@ -36,7 +36,7 @@ const PROPOSAL_NOTE =
   "which proposal awaits approval; do not edit code yet.";
 
 function summarizeNode(n: GraphNode) {
-  return { id: n.id, title: n.title, status: n.status, kind: n.kind, depends_on: n.depends_on };
+  return { id: n.id, title: n.title, status: n.status, kind: n.kind, depends_on: n.depends_on, scope: n.scope };
 }
 
 function summarizeChange(c: GraphChange, includePatch: boolean) {
@@ -74,6 +74,9 @@ export function registerTools(server: McpServer, repo: TraceRepo): void {
         "depends_on using another node's `ref` (same call) or an existing node id (e.g. R3). Use kind=implicit for " +
         "things the request needs but does not say, and kind=constraint for non-functional limits. " +
         "Optionally give prompt_span=[start,end] character offsets of the phrase that justifies the node. " +
+        "Give each node a `scope`: globs of the files it may touch (e.g. [\"src/auth/**\", \"test/auth/**\"]; a pattern " +
+        "without a slash matches that file name anywhere). Edits outside the active node's scope are flagged to the user " +
+        "(or blocked, depending on project settings). Leave scope empty only when the node genuinely has no file boundary. " +
         PROPOSAL_NOTE,
       inputSchema: {
         prompt_text: proposalShape.prompt_text,
@@ -92,7 +95,7 @@ export function registerTools(server: McpServer, repo: TraceRepo): void {
       title: "Propose changes to the existing graph",
       description:
         "Use when a new user request changes what was agreed: edit an existing node (title, description, " +
-        "acceptance, depends_on), drop one (optionally superseded_by a replacement), and/or add new nodes. " +
+        "acceptance, depends_on, scope), drop one (optionally superseded_by a replacement), and/or add new nodes. " +
         "Also use it BEFORE editing when your work needs something outside the graph (add a kind=implicit node). " +
         PROPOSAL_NOTE,
       inputSchema: {

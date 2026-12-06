@@ -58,6 +58,23 @@ export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer 
         </Section>
       )}
 
+      <Section title="Escopo de arquivos">
+        {node.scope.length === 0 ? (
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Sem restrição: este requisito pode tocar em qualquer arquivo.</p>
+        ) : (
+          <ul className="flex flex-wrap gap-1.5">
+            {node.scope.map((g) => (
+              <li key={g} className="rounded-md border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-800">{g}</li>
+            ))}
+          </ul>
+        )}
+        {stats && stats.outOfScope > 0 && (
+          <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-400/10 dark:text-amber-200">
+            ⚠ {stats.outOfScope} mudança(s) abaixo estão fora deste escopo.
+          </p>
+        )}
+      </Section>
+
       {(node.depends_on.length > 0 || dependents.length > 0) && (
         <Section title="Relações">
           <div className="space-y-1.5 text-xs">

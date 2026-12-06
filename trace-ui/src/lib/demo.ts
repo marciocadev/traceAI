@@ -3,12 +3,12 @@ import type { ChangeContent, ExportedGraph, GraphChange, GraphNode } from "./typ
 // Sample data so the UI can be developed in a plain browser (`npm run dev`), without Tauri.
 const T = (m: number) => new Date(Date.UTC(2026, 11, 6, 10, m)).toISOString();
 const node = (id: string, title: string, status: GraphNode["status"], depends_on: string[], extra: Partial<GraphNode> = {}): GraphNode => ({
-  id, title, description: "", kind: "explicit", status, depends_on, acceptance: [], prompt_id: "P1", proposal_id: "PR1",
+  id, title, description: "", kind: "explicit", status, depends_on, acceptance: [], scope: [], prompt_id: "P1", proposal_id: "PR1",
   prompt_span: null, superseded_by: null, created_at: T(0), updated_at: T(5), ...extra,
 });
 const change = (id: string, node_id: string | null, file: string, patch: string, extra: Partial<GraphChange> = {}): GraphChange => ({
   id, node_id, attribution: node_id ? "active" : "unattributed", session_id: "sess-demo-1", tool: "Edit", file, operation: "modify",
-  patch, before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: T(10), has_content: false, content_skipped: null, ...extra,
+  patch, before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: T(10), has_content: false, content_skipped: null, out_of_scope: false, ...extra,
 });
 
 const spanOf = (text: string, phrase: string): [number, number] => {
@@ -32,22 +32,23 @@ export const demoGraph: ExportedGraph = {
     { id: "PR2", prompt_id: "P2", status: "pending", created_at: T(20), decided_at: null },
   ],
   nodes: [
-    node("R1", "Modelo de usuário com senha em bcrypt", "done", [], { acceptance: ["senha nunca é guardada em texto", "email único"], prompt_span: spanOf(PROMPT, "senha em bcrypt") }),
-    node("R2", "Endpoint POST /login retorna JWT", "in_progress", ["R1"], { description: "Valida credenciais e devolve um token assinado.", acceptance: ["401 com senha errada", "token expira em 15 min"], prompt_span: spanOf(PROMPT, "endpoint POST /login que retorna token") }),
+    node("R1", "Modelo de usuário com senha em bcrypt", "done", [], { scope: ["src/auth/**", "src/db/users.ts"], acceptance: ["senha nunca é guardada em texto", "email único"], prompt_span: spanOf(PROMPT, "senha em bcrypt") }),
+    node("R2", "Endpoint POST /login retorna JWT", "in_progress", ["R1"], { scope: ["src/routes/**", "src/auth/**"], description: "Valida credenciais e devolve um token assinado.", acceptance: ["401 com senha errada", "token expira em 15 min"], prompt_span: spanOf(PROMPT, "endpoint POST /login que retorna token") }),
     node("R3", "Refresh token", "approved", ["R2"], { prompt_span: spanOf(PROMPT, "adicione refresh token") }),
     node("R4", "Tipos compartilhados de auth", "done", [], { kind: "implicit", description: "Necessário para tipar o payload do JWT." }),
-    node("R5", "Login via OAuth do GitHub", "proposed", ["R2"], { prompt_id: "P2", proposal_id: "PR2", prompt_span: spanOf(PROMPT2, "login via OAuth do GitHub") }),
+    node("R5", "Login via OAuth do GitHub", "proposed", ["R2"], { scope: ["src/auth/oauth/**", "src/routes/oauth.ts"], prompt_id: "P2", proposal_id: "PR2", prompt_span: spanOf(PROMPT2, "login via OAuth do GitHub") }),
     node("R6", "Refresh token em cookie httpOnly", "proposed", ["R3"], { prompt_id: "P2", proposal_id: "PR2", prompt_span: spanOf(PROMPT2, "troque o refresh token por cookie httpOnly") }),
     node("R7", "Limite de tentativas", "rejected", ["R2"], { kind: "constraint" }),
   ],
   revisions: [
-    { id: "V1", node_id: "R3", proposal_id: "PR2", action: "update", title: "Refresh token rotativo", description: null, depends_on: null, acceptance: ["invalida o token anterior a cada uso"], reason: null, superseded_by: null, state: "pending", created_at: T(20) },
+    { id: "V1", node_id: "R3", proposal_id: "PR2", action: "update", title: "Refresh token rotativo", description: null, depends_on: null, acceptance: ["invalida o token anterior a cada uso"], scope: null, reason: null, superseded_by: null, state: "pending", created_at: T(20) },
   ],
   changes: [
     change("C1", "R1", "src/auth/user.ts", "--- a/src/auth/user.ts\n+++ b/src/auth/user.ts\n@@ -1,4 +1,9 @@\n export interface User {\n   id: string;\n-  password: string;\n+  email: string;\n+  passwordHash: string;\n }\n+\n+export async function hash(pw: string) {\n+  return bcrypt.hash(pw, 12);\n+}\n", { tool: "Edit", operation: "modify", attribution: "declared", rationale: "Hash em vez de texto puro", has_content: true }),
     change("C2", "R4", "src/auth/types.ts", "--- /dev/null\n+++ b/src/auth/types.ts\n@@ -0,0 +1,3 @@\n+export type JwtPayload = {\n+  sub: string;\n+};\n", { tool: "Write", operation: "create" }),
     change("C3", "R2", "src/routes/login.ts", "--- a/src/routes/login.ts\n+++ b/src/routes/login.ts\n@@ -8,6 +8,12 @@ router.post(\"/login\", async (req, res) => {\n   const user = await users.find(req.body.email);\n-  res.json({ ok: true });\n+  if (!user || !(await verify(req.body.password, user.passwordHash))) {\n+    return res.status(401).json({ error: \"invalid\" });\n+  }\n+  const token = sign({ sub: user.id }, SECRET, { expiresIn: \"15m\" });\n+  res.json({ token });\n });\n", { has_content: true }),
     change("C6", "R2", "src/routes/login.ts", "--- a/src/routes/login.ts\n+++ b/src/routes/login.ts\n@@ -1,3 +1,4 @@\n import { Router } from \"express\";\n+import { rateLimit } from \"../middleware/rate-limit\";\n import { sign, verify } from \"../auth/jwt\";\n import { users } from \"../db/users\";\n", { has_content: true, ts: T(12) }),
+    change("C7", "R2", "infra/deploy.yml", "--- a/infra/deploy.yml\n+++ b/infra/deploy.yml\n@@ -3,3 +3,4 @@ env:\n   NODE_ENV: production\n+  JWT_SECRET: ${{ secrets.JWT_SECRET }}\n   PORT: 8080\n", { out_of_scope: true, ts: T(13) }),
     change("C4", null, "package-lock.json", "(large file; content not diffed)\n--- a/package-lock.json\n+++ b/package-lock.json\n", { tool: "Bash-reconciled", rationale: "Detected at turn end: changed outside Edit/Write (e.g. via the shell). Diff is relative to git HEAD." }),
     change("C5", null, "src/utils/logger.ts", "--- /dev/null\n+++ b/src/utils/logger.ts\n@@ -0,0 +1,2 @@\n+export const log = console.log;\n+// added without being asked\n", { tool: "Write", operation: "create", ts: T(25), has_content: true }),
   ],

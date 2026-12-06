@@ -32,6 +32,7 @@ function RevisionBody({ rev, index }: { rev: GraphRevision; index: GraphIndex })
       {rev.description !== null && <p>descrição: <s className="opacity-60">{cur?.description || "(vazia)"}</s> → {rev.description}</p>}
       {rev.acceptance && <p>critérios: {rev.acceptance.join("; ") || "(nenhum)"}</p>}
       {rev.depends_on && <p>depende de: [{cur?.depends_on.join(", ")}] → [{rev.depends_on.join(", ")}]</p>}
+      {rev.scope && <p>escopo: [{cur?.scope.join(", ") || "livre"}] → [{rev.scope.join(", ") || "livre"}]</p>}
     </div>
   );
 }
@@ -86,6 +87,14 @@ function ProposalCard({ proposal, index, onSelect, onApprove, onReject }: CardPr
               </div>
               {n.description && <p className="text-xs text-zinc-600 dark:text-zinc-300">{n.description}</p>}
               {n.acceptance.map((a, i) => <p key={i} className="text-xs text-zinc-500">✓ {a}</p>)}
+              <p className="text-xs text-zinc-500">
+                escopo:{" "}
+                {n.scope.length === 0 ? (
+                  <span className="text-amber-700 dark:text-amber-300" title="Sem escopo, nada impede o nó de tocar em qualquer arquivo">livre (sem restrição)</span>
+                ) : (
+                  n.scope.map((g) => <code key={g} className="mr-1 rounded bg-zinc-200 px-1 font-mono dark:bg-zinc-700">{g}</code>)
+                )}
+              </p>
               {n.depends_on.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1 text-xs text-zinc-500">
                   depende de {n.depends_on.map((d) => <NodeChip key={d} id={d} node={index.nodeById.get(d)} onClick={onSelect} />)}

@@ -55,7 +55,7 @@ export function ChangeCard({ change, defaultOpen = false, footer, onOpenEditor }
   const { added, removed } = countDiff(change.patch);
   const orphan = change.node_id === null;
   return (
-    <article className={cx("rounded-lg border", orphan ? "border-rose-300 dark:border-rose-500/40" : "border-zinc-200 dark:border-zinc-800")}>
+    <article className={cx("rounded-lg border", orphan ? "border-rose-300 dark:border-rose-500/40" : change.out_of_scope ? "border-amber-300 dark:border-amber-500/40" : "border-zinc-200 dark:border-zinc-800")}>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-start gap-2 px-3 py-2 text-left">
         <span className="mt-0.5 text-zinc-400">{open ? "▾" : "▸"}</span>
         <span className="min-w-0 flex-1">
@@ -66,6 +66,11 @@ export function ChangeCard({ change, defaultOpen = false, footer, onOpenEditor }
             <span className="font-mono text-emerald-600 dark:text-emerald-400">+{added}</span>
             <span className="font-mono text-rose-600 dark:text-rose-400">−{removed}</span>
             <span>{ATTRIBUTION_LABEL[change.attribution]}</span>
+            {change.out_of_scope && (
+              <span className="rounded bg-amber-100 px-1.5 font-semibold text-amber-800 dark:bg-amber-400/15 dark:text-amber-300" title="Este arquivo está fora do escopo declarado do requisito">
+                fora do escopo
+              </span>
+            )}
             {change.tool === "Bash-reconciled" && <span title="Detectada no fim do turno, fora de Edit/Write">via shell</span>}
             <span>{timeAgo(change.ts)}</span>
           </span>

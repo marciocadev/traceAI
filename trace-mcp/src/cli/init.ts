@@ -10,8 +10,11 @@ export const CLAUDE_MD_BLOCK = `${CLAUDE_MD_BEGIN}
 Este projeto liga cada alteração de código ao requisito que a justifica. Regras:
 
 1. **Antes de editar qualquer arquivo**, decomponha o pedido do usuário chamando \`mcp__trace__graph_create\`
-   (passe o prompt literal em \`prompt_text\`; um nó por requisito, com \`depends_on\`). Se o pedido muda algo já
-   combinado, use \`graph_amend\`.
+   (passe o prompt literal em \`prompt_text\`; um nó por requisito, com \`depends_on\` e \`scope\`). Se o pedido
+   muda algo já combinado, use \`graph_amend\`.
+   O \`scope\` lista, em globs, os arquivos que o nó pode tocar (ex.: \`["src/auth/**", "test/auth/**"]\`). Editar
+   fora dele é sinalizado ao usuário (ou bloqueado). Se precisar de outro arquivo, ative o nó certo ou proponha
+   ampliar o escopo com \`graph_amend\` e espere a aprovação.
 2. O resultado é uma **proposta pendente**. Pare, diga ao usuário qual proposta aguarda aprovação e **não edite
    nada**. Só o usuário aprova (\`trace approve PRn\` num terminal dele). Você não pode nem deve tentar aprovar.
 3. Com o nó aprovado, chame \`node_activate\` (com o \`session_id\` informado no início da sessão) antes de cada
