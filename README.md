@@ -180,6 +180,10 @@ A node's acceptance criteria are checkboxes that **only you** can tick, so a nod
 - When an approved amendment edits the criteria, those whose text did not change keep their ticks; new or reworded ones start unmet.
 - Progress shows on each node card (`☑ 1/2`) and in `trace nodes`.
 
+### Search, filters and list view
+
+The bar above the graph searches by id, title, description or **file touched** (every word must match, so `auth user` finds what touched both). Filter by status, kind (`explicit/implicit/constraint`), session, "to review" and "no changes". Nodes that do not match are dimmed on the graph; the **List** view shows the same nodes as a table sortable by id, title, status, changes, to review and criteria. Press `/` (or Ctrl/Cmd+K) to focus the search; `Esc` clears it.
+
 ### Done without evidence
 
 The reverse of "no requirement": a node marked `done` that nothing backs up. The app flags a `done` node that has **no code changes** or whose **criteria are not all met** (possible with `criteriaMode: "warn"` or on nodes that predate criteria): a `⚠ no code` / `⚠ unmet` chip on the card, a note in its detail, and an amber "N done without evidence" counter in the header. Click the counter, or tick **Highlight done nodes without evidence**, to dim everything else. A `constraint` node is exempt from the no-code check, since it may legitimately produce none. Only `done` nodes are judged.

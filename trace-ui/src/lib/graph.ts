@@ -125,7 +125,7 @@ export interface RequirementData extends Record<string, unknown> {
   sessions: string[];
   /** Reasons this done node looks unbacked; empty for everything else. */
   suspects: Suspect[];
-  /** Review filter is on and this node has nothing left to review. */
+  /** A filter is on (review, evidence or the search bar) and this node does not match it. */
   dimmed: boolean;
 }
 export interface OrphanData extends Record<string, unknown> {
@@ -153,7 +153,7 @@ export const EMPTY_STATS: NodeStats = { changes: 0, added: 0, removed: 0, files:
 /** Lays the requirement DAG out left→right (dependencies on the left) plus the "no requirement" node below. */
 export function buildFlow(
   idx: GraphIndex,
-  opts: { showInactive: boolean; selectedId: string | null; onlyUnreviewed?: boolean; onlySuspect?: boolean },
+  opts: { showInactive: boolean; selectedId: string | null; onlyUnreviewed?: boolean; onlySuspect?: boolean; matches?: ReadonlySet<string> | null; orphansMatch?: boolean },
 ): { nodes: FlowNodeSpec[]; edges: FlowEdgeSpec[] } {
   const visible = idx.graph.nodes.filter((n) => opts.showInactive || !STATUS[n.status].inactive);
   const ids = new Set(visible.map((n) => n.id));
@@ -197,7 +197,7 @@ export function buildFlow(
         stats,
         sessions: idx.sessionsByNode.get(n.id) ?? [],
         suspects,
-        dimmed: (!!opts.onlyUnreviewed && stats.changes === stats.reviewed) || (!!opts.onlySuspect && suspects.length === 0),
+        dimmed: (!!opts.onlyUnreviewed && stats.changes === stats.reviewed) || (!!opts.onlySuspect && suspects.length === 0) || (!!opts.matches && !opts.matches.has(n.id)),
       },
     };
   });
@@ -207,7 +207,7 @@ export function buildFlow(
     type: "orphan",
     position: { x: 8, y: visible.length ? maxY + 72 : 8 },
     selected: opts.selectedId === ORPHAN_ID,
-    data: { stats: idx.orphanStats, dimmed: (!!opts.onlyUnreviewed && idx.orphanStats.changes === idx.orphanStats.reviewed) || !!opts.onlySuspect },
+    data: { stats: idx.orphanStats, dimmed: (!!opts.onlyUnreviewed && idx.orphanStats.changes === idx.orphanStats.reviewed) || !!opts.onlySuspect || opts.orphansMatch === false },
   });
   return { nodes, edges };
 }
