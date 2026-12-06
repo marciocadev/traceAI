@@ -154,6 +154,18 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE changes ADD COLUMN author_ambiguous INTEGER NOT NULL DEFAULT 0;
   `,
+  // v11: what happened, in order. Approvals and activations otherwise only leave their final state.
+  `
+  CREATE TABLE events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL,
+    session_id TEXT,
+    kind TEXT NOT NULL,
+    ref TEXT,
+    detail TEXT
+  );
+  CREATE INDEX events_session ON events(session_id, id);
+  `,
 ];
 
 export function openDb(path: string): DatabaseSync {

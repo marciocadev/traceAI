@@ -180,6 +180,10 @@ A node's acceptance criteria are checkboxes that **only you** can tick, so a nod
 - When an approved amendment edits the criteria, those whose text did not change keep their ticks; new or reworded ones start unmet.
 - Progress shows on each node card (`☑ 1/2`) and in `trace nodes`.
 
+### Timeline
+
+The **Timeline** tab replays how the AI got there, oldest first: session start, each proposal (with the prompt), your approvals and rejections, node activations and completions, the edits themselves, criteria you marked, reviews, and hook failures. Click an entry to open its node; filter by session (your own acts, which belong to no session, stay when they concern what that session proposed or worked on). Events are stored in the `events` table of `.trace/graph.db` from now on; history from before this version has no events, only the edits.
+
 ### Search, filters and list view
 
 The bar above the graph searches by id, title, description or **file touched** (every word must match, so `auth user` finds what touched both). Filter by status, kind (`explicit/implicit/constraint`), session, "to review" and "no changes". Nodes that do not match are dimmed on the graph; the **List** view shows the same nodes as a table sortable by id, title, status, changes, to review and criteria. Press `/` (or Ctrl/Cmd+K) to focus the search; `Esc` clears it.

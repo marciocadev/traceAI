@@ -18,6 +18,8 @@ import {
   type GraphChange,
   type GraphNode,
   type GraphProposal,
+  type GraphEvent,
+  type EventKind,
   type GraphHookError,
   type GraphSession,
   type GraphPrompt,
@@ -338,7 +340,26 @@ export class TraceRepo {
       sessions: this.listSessions(),
       active_nodes: active,
       hook_errors: this.listHookErrors(),
+      events: this.listEvents(),
     };
+  }
+
+  // ------------------------------------------------------------------ events
+
+  /** Appends to the timeline. Part of the caller's transaction, so an event exists iff its effect does. */
+  private logEvent(kind: EventKind, sessionId: string | null, ref: string | null, detail: string | null = null): void {
+    this.run("INSERT INTO events(ts, session_id, kind, ref, detail) VALUES(?,?,?,?,?)", this.now(), sessionId, kind, ref, detail);
+  }
+
+  listEvents(): GraphEvent[] {
+    return this.all("SELECT * FROM events ORDER BY id").map((r) => ({
+      id: r["id"] as number,
+      ts: r["ts"] as string,
+      session_id: (r["session_id"] as string | null) ?? null,
+      kind: r["kind"] as EventKind,
+      ref: (r["ref"] as string | null) ?? null,
+      detail: (r["detail"] as string | null) ?? null,
+    }));
   }
 
   // -------------------------------------------------------------- proposals
@@ -377,6 +398,7 @@ export class TraceRepo {
       const proposalId = this.nextId("next_proposal", "PR");
       this.run("INSERT INTO prompts(id, text, session_id, created_at) VALUES(?,?,?,?)", promptId, input.prompt_text, input.session_id, ts);
       this.run("INSERT INTO proposals(id, prompt_id, status, created_at) VALUES(?,?,?,?)", proposalId, promptId, "pending", ts);
+      this.logEvent("proposal_created", input.session_id, proposalId, input.prompt_text.slice(0, 200));
 
       // Allocate ids first so refs can point forwards and backwards.
       const refToId: Record<string, string> = {};
@@ -494,6 +516,7 @@ export class TraceRepo {
   approveProposal(proposalId: string, opts: { nodeIds?: string[] } = {}): void {
     tx(this.db, () => {
       this.requirePendingProposal(proposalId);
+      this.logEvent("proposal_approved", null, proposalId, opts.nodeIds?.length ? `only ${opts.nodeIds.join(", ")}` : null);
       const ts = this.now();
 
       const newNodes = this.all("SELECT id FROM nodes WHERE proposal_id = ? AND status = 'proposed'", proposalId).map(
@@ -587,6 +610,7 @@ export class TraceRepo {
   rejectProposal(proposalId: string, opts: { nodeIds?: string[] } = {}): void {
     tx(this.db, () => {
       this.requirePendingProposal(proposalId);
+      this.logEvent("proposal_rejected", null, proposalId, opts.nodeIds?.length ? `only ${opts.nodeIds.join(", ")}` : null);
       const ts = this.now();
 
       const newNodes = this.all("SELECT id FROM nodes WHERE proposal_id = ? AND status = 'proposed'", proposalId).map(
@@ -628,7 +652,7 @@ export class TraceRepo {
   // ----------------------------------------------------- status / active node
 
   /** Model-allowed transitions only. `approved` and `rejected` are never reachable from here. */
-  setStatus(nodeId: string, status: ModelSettableStatus): GraphNode {
+  setStatus(nodeId: string, status: ModelSettableStatus, sessionId: string | null = null): GraphNode {
     return tx(this.db, () => {
       const node = this.requireNode(nodeId);
       if (!WORKABLE_STATUSES.includes(node.status)) {
@@ -648,6 +672,7 @@ export class TraceRepo {
         );
       }
       this.run("UPDATE nodes SET status = ?, updated_at = ? WHERE id = ?", status, this.now(), nodeId);
+      this.logEvent("node_status", sessionId, nodeId, status);
       return this.requireNode(nodeId);
     });
   }
@@ -667,6 +692,7 @@ export class TraceRepo {
       if (crit.met !== met) {
         const next = node.acceptance.map((c, i) => (i === index ? { ...c, met, met_at: met ? this.now() : null } : c));
         this.run("UPDATE nodes SET acceptance = ?, updated_at = ? WHERE id = ?", JSON.stringify(next), this.now(), nodeId);
+        this.logEvent("criterion_marked", null, nodeId, `${met ? "met" : "unmet"}: ${crit.text}`);
       }
       return this.requireNode(nodeId);
     });
@@ -691,6 +717,7 @@ export class TraceRepo {
          ON CONFLICT(session_id) DO UPDATE SET node_id = excluded.node_id, updated_at = excluded.updated_at`,
         sessionId, nodeId, ts,
       );
+      this.logEvent("node_activated", sessionId, nodeId);
       return this.requireNode(nodeId);
     });
   }
@@ -706,6 +733,9 @@ export class TraceRepo {
   /** Registers a session or refreshes its heartbeat (a resumed session is reopened). */
   touchSession(sessionId: string, meta: { cwd?: string | null } = {}): void {
     const ts = this.now();
+    const known = this.get("SELECT ended_at FROM sessions WHERE id = ?", sessionId);
+    // New, or reopened after it ended (resume): both start a stretch of activity.
+    if (!known || known["ended_at"] !== null) this.logEvent("session_start", sessionId, null, known ? "resumed" : null);
     this.run(
       `INSERT INTO sessions(id, cwd, started_at, last_seen_at) VALUES(?,?,?,?)
        ON CONFLICT(id) DO UPDATE SET last_seen_at = excluded.last_seen_at, ended_at = NULL,
@@ -719,6 +749,7 @@ export class TraceRepo {
     tx(this.db, () => {
       this.touchSession(sessionId);
       this.run("UPDATE sessions SET ended_at = ? WHERE id = ?", this.now(), sessionId);
+      this.logEvent("session_end", sessionId, null);
       this.run("DELETE FROM active_node WHERE session_id = ?", sessionId);
     });
   }
@@ -944,6 +975,8 @@ export class TraceRepo {
       this.run("UPDATE changes SET reviewed_at = ? WHERE id = ?", reviewed ? ts : null, id);
       updated++;
     }
+    const first = this.get("SELECT node_id FROM changes WHERE id = ?", ids[0]!)?.["node_id"] as string | null | undefined;
+    if (updated > 0) this.logEvent("reviewed", null, first ?? null, `${reviewed ? "reviewed" : "unreviewed"} ${updated} change(s): ${ids.join(", ")}`.slice(0, 300));
     return { updated };
   }
 

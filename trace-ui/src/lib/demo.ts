@@ -60,6 +60,16 @@ export const demoGraph: ExportedGraph = {
     { id: "sess-demo-0", cwd: "/demo", started_at: T(-60), last_seen_at: T(-30), ended_at: T(-30), active_node: null },
   ],
   active_nodes: { "sess-demo-1": "R2" },
+  events: [
+    { id: 1, ts: T(0), session_id: "sess-demo-1", kind: "session_start", ref: null, detail: null },
+    { id: 2, ts: T(0), session_id: "sess-demo-1", kind: "proposal_created", ref: "PR1", detail: "Create a JWT login: a POST /login endpoint that returns a token" },
+    { id: 3, ts: T(2), session_id: null, kind: "proposal_approved", ref: "PR1", detail: null },
+    { id: 4, ts: T(3), session_id: "sess-demo-1", kind: "node_activated", ref: "R1", detail: null },
+    { id: 5, ts: T(9), session_id: "sess-demo-1", kind: "node_status", ref: "R1", detail: "done" },
+    { id: 6, ts: T(11), session_id: null, kind: "criterion_marked", ref: "R1", detail: "met: password is never stored in plain text" },
+    { id: 7, ts: T(12), session_id: "sess-demo-1", kind: "node_activated", ref: "R2", detail: null },
+    { id: 8, ts: T(20), session_id: "sess-demo-1", kind: "proposal_created", ref: "PR2", detail: "Now add GitHub login and replace the refresh token" },
+  ],
   hook_errors: [
     { id: 1, event: "post-tool-use", session_id: "sess-demo-1", message: "Error: SQLITE_BUSY: database is locked\n    at TraceRepo.recordChange (repo.js:412)", ts: T(12) },
     { id: 2, event: "stop", session_id: "sess-demo-1", message: "reconcile failed: git status exited with 128", ts: T(26) },

@@ -4,6 +4,7 @@ import { NodeDetail } from "./components/NodeDetail";
 import { FilterBar, type View } from "./components/FilterBar";
 import { HookErrorsPanel } from "./components/HookErrorsPanel";
 import { NodeTable } from "./components/NodeTable";
+import { TimelinePanel } from "./components/TimelinePanel";
 import { OrphanDetail } from "./components/OrphanDetail";
 import { ProposalsPanel } from "./components/ProposalsPanel";
 import { SessionsPanel } from "./components/SessionsPanel";
@@ -18,7 +19,7 @@ import { api } from "./lib/tauri";
 import type { ExportedGraph, GraphChange } from "./lib/types";
 import { basename, cx, errorMessage } from "./lib/util";
 
-type Tab = "detail" | "proposals" | "sessions" | "errors";
+type Tab = "detail" | "proposals" | "sessions" | "timeline" | "errors";
 
 // Monaco is heavy: load it only when someone opens the code viewer.
 const CodeViewer = lazy(() => import("./features/viewer/CodeViewer"));
@@ -216,6 +217,7 @@ export function App() {
               ["detail", "Detail"],
               ["proposals", "Proposals"],
               ["sessions", "Sessions"],
+              ["timeline", "Timeline"],
               ...(hookErrors.length > 0 ? ([["errors", "Errors"]] as const) : []),
             ] as const).map(([id, label]) => (
               <button
@@ -252,6 +254,7 @@ export function App() {
               />
             )}
             {activeTab === "sessions" && <SessionsPanel index={index} onSelect={select} />}
+            {activeTab === "timeline" && <TimelinePanel graph={index.graph} onSelect={select} />}
             {activeTab === "errors" && <HookErrorsPanel errors={hookErrors} />}
           </div>
         </aside>

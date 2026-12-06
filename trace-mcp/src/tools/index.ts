@@ -146,9 +146,9 @@ export function registerTools(server: McpServer, repo: TraceRepo): void {
       description:
         "Set an approved node to `in_progress` or `done`. `done` is refused while acceptance criteria are unmet (the result lists them): " +
         "only the user can mark criteria as met, so tell them what to check. You cannot approve or reject nodes either; that is the user's call.",
-      inputSchema: { node_id: z.string().min(1), status: ModelSettableStatus },
+      inputSchema: { node_id: z.string().min(1), status: ModelSettableStatus, session_id: sessionId },
     },
-    guard((a: { node_id: string; status: ModelSettableStatus }) => summarizeNode(repo.setStatus(a.node_id, a.status))),
+    guard((a: { node_id: string; status: ModelSettableStatus; session_id?: string }) => summarizeNode(repo.setStatus(a.node_id, a.status, resolve(a.session_id)))),
   );
 
   server.registerTool(

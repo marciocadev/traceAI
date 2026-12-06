@@ -4,6 +4,7 @@ export {
   type Criterion,
   ExportedGraph,
   type GraphChange,
+  type GraphEvent,
   type GraphHookError,
   type GraphNode,
   type GraphProposal,

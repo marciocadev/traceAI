@@ -597,7 +597,7 @@ describe("acceptance criteria", () => {
       r.approveProposal(r.createProposal({ prompt_text: "x", session_id: S, new_nodes: [{ ref: "a", title: "A" }, { ref: "b", title: "B" }] }).proposal_id);
       // Put the database back in its v7 shape: criteria as plain strings, version 7.
       first.exec(`UPDATE nodes SET acceptance = '["first","second"]' WHERE id = 'R1'`);
-      first.exec("DROP INDEX changes_commit; ALTER TABLE changes DROP COLUMN commit_sha; ALTER TABLE changes DROP COLUMN author_ambiguous"); // later migrations re-add it
+      first.exec("DROP INDEX changes_commit; ALTER TABLE changes DROP COLUMN commit_sha; ALTER TABLE changes DROP COLUMN author_ambiguous; DROP TABLE events"); // later migrations re-add it
       first.exec("PRAGMA user_version = 7");
       first.close();
       const upgraded = new TraceRepo(openDb(file), { projectId: "p" });
@@ -609,5 +609,62 @@ describe("acceptance criteria", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("event timeline", () => {
+  const kinds = (r: TraceRepo) => r.listEvents().map((e) => [e.kind, e.session_id, e.ref]);
+  let r: TraceRepo;
+  beforeEach(() => {
+    r = new TraceRepo(openDb(":memory:"), { projectId: "p", criteriaMode: "warn" });
+  });
+
+  it("records the whole path prompt -> proposal -> approval -> activation -> done, in order, with sessions", () => {
+    r.touchSession("S1");
+    const { proposal_id } = r.createProposal({ prompt_text: "do it", session_id: "S1", new_nodes: [{ ref: "a", title: "A" }] });
+    r.approveProposal(proposal_id);
+    r.activate("S1", "R1");
+    r.setStatus("R1", "done", "S1");
+    r.endSession("S1");
+    expect(kinds(r)).toEqual([
+      ["session_start", "S1", null],
+      ["proposal_created", "S1", "PR1"],
+      ["proposal_approved", null, "PR1"], // the user's act: no session
+      ["node_activated", "S1", "R1"],
+      ["node_status", "S1", "R1"],
+      ["session_end", "S1", null],
+    ]);
+    expect(r.listEvents()[1]!.detail).toBe("do it");
+    expect(r.listEvents()[4]!.detail).toBe("done");
+    const ts = r.listEvents().map((e) => e.ts);
+    expect([...ts].sort()).toEqual(ts);
+    expect(r.exportGraph().events).toHaveLength(6);
+  });
+
+  it("records rejections, criteria and reviews as human events", () => {
+    r.createProposal({ prompt_text: "p", session_id: "S", new_nodes: [{ ref: "a", title: "A", acceptance: ["works"] }] });
+    r.approveProposal("PR1");
+    r.setCriterion("R1", 0, true);
+    r.setCriterion("R1", 0, true); // idempotent: no second event
+    r.recordChange({ sessionId: "S", tool: "Edit", file: "a.ts", operation: "create", patch: "+x\n", nodeId: "R1" });
+    r.reviewNode("R1");
+    r.reviewNode("R1"); // nothing left to review: no event
+    r.createProposal({ prompt_text: "q", session_id: "S", new_nodes: [{ ref: "b", title: "B" }] });
+    r.rejectProposal("PR2");
+    const e = r.listEvents().filter((x) => x.session_id === null);
+    expect(e.map((x) => x.kind)).toEqual(["proposal_approved", "criterion_marked", "reviewed", "proposal_rejected"]);
+    expect(e[1]!.detail).toBe("met: works");
+  });
+
+  it("a refused action leaves no event, and a resumed session is logged as resumed", () => {
+    expect(() => r.activate("S", "R9")).toThrow();
+    r.createProposal({ prompt_text: "p", session_id: "S", new_nodes: [{ ref: "a", title: "A" }] });
+    expect(() => r.activate("S", "R1")).toThrow(); // not approved yet
+    expect(r.listEvents().map((x) => x.kind)).toEqual(["proposal_created"]);
+    r.touchSession("S");
+    r.touchSession("S"); // heartbeat only
+    r.endSession("S");
+    r.touchSession("S");
+    expect(r.listEvents().filter((x) => x.kind === "session_start").map((x) => x.detail)).toEqual([null, "resumed"]);
   });
 });
