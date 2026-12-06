@@ -71,6 +71,9 @@ export function bashViolation(command: string): string | null {
   if (/\breview\s+(--node\b|C\d)/i.test(command)) {
     return "Marking diffs as reviewed is reserved for the user. Ask them to run `trace review` in their own terminal or use the UI.";
   }
+  if (/\baccept\s+R\d/i.test(command)) {
+    return "Marking acceptance criteria as met is reserved for the user. Ask them to run `trace accept` in their own terminal or use the app.";
+  }
   if (/\berrors\s+--clear\b/i.test(command)) {
     return "Clearing the recorded hook failures is reserved for the user. Ask them to run `trace errors --clear` in their own terminal.";
   }

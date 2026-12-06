@@ -78,7 +78,7 @@ describe("loadConfig", () => {
   };
 
   it("defaults to warn", () => {
-    expect(loadConfig(project(), {})).toEqual({ config: { scopeMode: "warn", strict: false, ignore: [...DEFAULT_IGNORE] }, warnings: [] });
+    expect(loadConfig(project(), {})).toEqual({ config: { scopeMode: "warn", strict: false, criteriaMode: "block", ignore: [...DEFAULT_IGNORE] }, warnings: [] });
   });
 
   it("reads the file; the environment overrides it", () => {

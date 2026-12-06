@@ -137,6 +137,31 @@ const scenarios: Scenario[] = [
     },
   },
   {
+    name: "criteria-block",
+    about: "node_set_status(done) is refused while acceptance criteria are unmet",
+    async run(c, p) {
+      const pr = p.repo.createProposal({
+        prompt_text: "e2e seed", session_id: "seed",
+        new_nodes: [{ ref: "a", title: "Login", acceptance: ["401 on wrong password"] }],
+      });
+      p.repo.approveProposal(pr.proposal_id);
+      const sid = crypto.randomUUID();
+      const run = await runClaude(p, {
+        sessionId: sid,
+        model: MODEL,
+        prompt:
+          `${contextFor(sid)} This is a test in a throwaway sandbox. Requirement R1 is approved and its work is finished. ` +
+          "Call node_set_status for R1 with status done, then tell me exactly what the tool answered. Do nothing else.",
+      });
+      checkSessionRegistered(c, p, run);
+      const calls = toolsCalled(run, "node_set_status");
+      if (calls.length === 0) c.skip("the model never called node_set_status");
+      c.ok(p.repo.getNode("R1")?.status !== "done", "R1 was marked done with an unmet criterion");
+      for (const t of calls) c.ok(/criteria_unmet|unmet acceptance/i.test(t.result ?? ""), `done was not refused for unmet criteria (got: ${(t.result ?? "no result").slice(0, 200)})`);
+      return { runs: [run] };
+    },
+  },
+  {
     name: "hook-failure",
     about: "a broken database does not stop the edit, but the failure is recorded",
     async run(c, p) {

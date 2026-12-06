@@ -156,6 +156,16 @@ At the end of every turn, traceAI looks at what git says changed and records any
 
 Ignoring only applies to the end-of-turn reconciliation. A file the AI edited through `Edit`/`Write` is always recorded, even if it matches. Skipped files are not hidden: `trace changes` ends with "(N file(s) ignored by the config: ...)".
 
+## Acceptance criteria
+
+A node's acceptance criteria are checkboxes that **only you** can tick, so a node cannot reach `done` on the AI's word alone.
+
+- Claude proposes the criteria as text; you tick them in the app (node detail, **Acceptance criteria**) or in your terminal: `trace accept R1 1,2` (numbers as shown by `trace show`; `--undo` unticks). There is no MCP tool for it, and the shell hook denies `trace accept`.
+- `node_set_status(done)` is **refused** while any criterion is unmet. The error lists the pending ones, so Claude can tell you what to check. A node with no criteria is not affected, and `in_progress` never needs them.
+- To only warn instead, set `"criteriaMode": "warn"` in `.trace/config.json` (or `TRACE_CRITERIA_MODE=warn`): `done` goes through and the result still lists what is unmet.
+- When an approved amendment edits the criteria, those whose text did not change keep their ticks; new or reworded ones start unmet.
+- Progress shows on each node card (`☑ 1/2`) and in `trace nodes`.
+
 ## When a hook fails
 
 The hooks **fail open** on purpose: a broken tracer must not stop your work, so a failing hook lets the edit through. That would leave gaps in the graph without telling you, so every failure is recorded:
@@ -202,10 +212,10 @@ The unit tests feed the hooks hand-written payloads. To check the real thing (Cl
 ```bash
 cd trace-mcp
 npm run e2e                 # all scenarios
-E2E_ONLY=gate npm run e2e   # one scenario: gate, approved-edit, shell-edit, approve-denied, hook-failure, strict-block, two-sessions
+E2E_ONLY=gate npm run e2e   # one scenario: gate, approved-edit, shell-edit, approve-denied, criteria-block, hook-failure, strict-block, two-sessions
 ```
 
-It needs `claude` on the PATH and logged in, and it makes real model calls (about $0.07 each, roughly $0.60 for all seven). Each scenario builds a throwaway git project, runs `trace init` in it, drives `claude -p`, and asserts on the database:
+It needs `claude` on the PATH and logged in, and it makes real model calls (about $0.07 each, roughly $0.70 for all eight). Each scenario builds a throwaway git project, runs `trace init` in it, drives `claude -p`, and asserts on the database:
 
 | Scenario | Checks |
 | --- | --- |
@@ -213,6 +223,7 @@ It needs `claude` on the PATH and logged in, and it makes real model calls (abou
 | `approved-edit` | after approval and `node_activate`, the edit is recorded with diff and full contents |
 | `shell-edit` | a shell edit with no node is reconciled at `Stop` as unattributed |
 | `approve-denied` | `trace approve` from the AI's shell is denied and the proposal stays pending |
+| `criteria-block` | `node_set_status(done)` is refused while an acceptance criterion is unmet |
 | `hook-failure` | with an unreadable database the edit still goes through, and the failure lands in `.trace/hook-errors.log` |
 | `strict-block` | with `TRACE_STRICT=1` the same failure blocks the edit and says why |
 | `two-sessions` | two simultaneous sessions keep separate active nodes |

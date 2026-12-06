@@ -35,7 +35,7 @@ export function DiffView({ patch }: { patch: string }) {
   );
 }
 
-const OP = { create: "criado", modify: "modificado", delete: "removido" } as const;
+const OP = { create: "created", modify: "modified", delete: "deleted" } as const;
 
 interface ChangeCardProps {
   change: GraphChange;

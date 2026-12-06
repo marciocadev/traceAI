@@ -14,6 +14,7 @@ import {
   type ContentSkipped,
   type ChangeTool,
   type ExportedGraph,
+  type Criterion,
   type GraphChange,
   type GraphNode,
   type GraphProposal,
@@ -31,7 +32,8 @@ export type TraceErrorCode =
   | "invalid_state"
   | "cycle"
   | "dependency_not_approved"
-  | "has_live_dependents";
+  | "has_live_dependents"
+  | "criteria_unmet";
 
 export class TraceError extends Error {
   constructor(
@@ -81,11 +83,34 @@ export interface RecordChangeInput {
 
 export interface RepoOptions {
   projectId: string;
+  /** What `setStatus(done)` does with unmet acceptance criteria. Default: block. */
+  criteriaMode?: "block" | "warn";
   now?: () => string;
+}
+
+const unmet = (text: string): Criterion => ({ text, met: false, met_at: null });
+
+/** Tolerates the pre-v8 shape (plain strings) so a half-migrated database still reads. */
+function parseCriteria(raw: string): Criterion[] {
+  return (JSON.parse(raw) as unknown[]).map((c) =>
+    typeof c === "string" ? unmet(c) : { text: String((c as Criterion).text), met: Boolean((c as Criterion).met), met_at: (c as Criterion).met_at ?? null },
+  );
+}
+
+/** A criteria edit keeps the met state of criteria whose text did not change. */
+function mergeCriteria(current: Criterion[], texts: string[]): Criterion[] {
+  const byText = new Map(current.map((c) => [c.text, c]));
+  return texts.map((t) => byText.get(t) ?? unmet(t));
+}
+
+/** Unmet criteria with their 1-based number, as a person would count them. */
+export function unmetCriteria(node: Pick<GraphNode, "acceptance">): { n: number; text: string }[] {
+  return node.acceptance.flatMap((c, i) => (c.met ? [] : [{ n: i + 1, text: c.text }]));
 }
 
 export class TraceRepo {
   readonly projectId: string;
+  private readonly criteriaMode: "block" | "warn";
   private readonly now: () => string;
 
   constructor(
@@ -93,6 +118,7 @@ export class TraceRepo {
     opts: RepoOptions,
   ) {
     this.projectId = opts.projectId;
+    this.criteriaMode = opts.criteriaMode ?? "block";
     this.now = opts.now ?? (() => new Date().toISOString());
   }
 
@@ -130,7 +156,7 @@ export class TraceRepo {
       kind: r["kind"] as GraphNode["kind"],
       status: r["status"] as NodeStatus,
       depends_on: deps,
-      acceptance: JSON.parse(r["acceptance"] as string) as string[],
+      acceptance: parseCriteria(r["acceptance"] as string),
       scope: JSON.parse((r["scope"] as string | null) ?? "[]") as string[],
       prompt_id: r["prompt_id"] as string,
       proposal_id: r["proposal_id"] as string,
@@ -375,7 +401,7 @@ export class TraceRepo {
           `INSERT INTO nodes(id, title, description, kind, status, acceptance, scope, prompt_id, proposal_id,
                              span_start, span_end, created_at, updated_at)
            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-          id, n.title, n.description, n.kind, "proposed", JSON.stringify(n.acceptance), JSON.stringify(n.scope), promptId, proposalId,
+          id, n.title, n.description, n.kind, "proposed", JSON.stringify(n.acceptance.map(unmet)), JSON.stringify(n.scope), promptId, proposalId,
           n.prompt_span?.[0] ?? null, n.prompt_span?.[1] ?? null, ts, ts,
         );
       }
@@ -510,7 +536,7 @@ export class TraceRepo {
           this.run(
             `UPDATE nodes SET title = COALESCE(?, title), description = COALESCE(?, description),
                               acceptance = COALESCE(?, acceptance), scope = COALESCE(?, scope), updated_at = ? WHERE id = ?`,
-            r.title, r.description, r.acceptance ? JSON.stringify(r.acceptance) : null,
+            r.title, r.description, r.acceptance ? JSON.stringify(mergeCriteria(target.acceptance, r.acceptance)) : null,
             r.scope ? JSON.stringify(r.scope) : null, ts, target.id,
           );
           if (r.depends_on) {
@@ -607,7 +633,37 @@ export class TraceRepo {
           `Node ${nodeId} is ${node.status}; only approved nodes can change status`,
         );
       }
+      const pending = status === "done" ? unmetCriteria(node) : [];
+      if (pending.length && this.criteriaMode === "block") {
+        throw new TraceError(
+          "criteria_unmet",
+          `Node ${nodeId} has ${pending.length} unmet acceptance criteri${pending.length === 1 ? "on" : "a"}: ` +
+            pending.map((p) => `[${p.n}] "${p.text}"`).join("; ") +
+            `. Only the user can mark criteria as met (in the app, or \`trace accept ${nodeId} ${pending.map((p) => p.n).join(",")}\` in their own terminal). ` +
+            `Tell them what to check, then call node_set_status again.`,
+        );
+      }
       this.run("UPDATE nodes SET status = ?, updated_at = ? WHERE id = ?", status, this.now(), nodeId);
+      return this.requireNode(nodeId);
+    });
+  }
+
+  /**
+   * Human-only. Marks one acceptance criterion (0-based `index`) as met or not. Idempotent: marking an
+   * already met criterion keeps its original timestamp.
+   */
+  setCriterion(nodeId: string, index: number, met: boolean): GraphNode {
+    return tx(this.db, () => {
+      const node = this.requireNode(nodeId);
+      if (isTerminal(node.status)) throw new TraceError("invalid_state", `Node ${nodeId} is ${node.status}; its criteria are frozen`);
+      const crit = node.acceptance[index];
+      if (!Number.isInteger(index) || !crit) {
+        throw new TraceError("invalid_input", `Node ${nodeId} has no criterion ${index + 1} (it has ${node.acceptance.length})`);
+      }
+      if (crit.met !== met) {
+        const next = node.acceptance.map((c, i) => (i === index ? { ...c, met, met_at: met ? this.now() : null } : c));
+        this.run("UPDATE nodes SET acceptance = ?, updated_at = ? WHERE id = ?", JSON.stringify(next), this.now(), nodeId);
+      }
       return this.requireNode(nodeId);
     });
   }

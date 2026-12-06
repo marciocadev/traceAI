@@ -55,6 +55,15 @@ describe("bridge", () => {
     expect(undo.ok && undo.data.changes.map((c) => c.reviewed_at !== null)).toEqual([true, false]);
   });
 
+  it("marks acceptance criteria through the bridge", () => {
+    repo.createProposal({ prompt_text: "y", session_id: "A", new_nodes: [{ ref: "c", title: "C", acceptance: ["x", "y"] }] });
+    runBridge(repo, { op: "approve", args: { proposalId: "PR2" } });
+    const r = runBridge(repo, { op: "criterion", args: { nodeId: "R3", index: 1, met: true } });
+    expect(r.ok && r.data.nodes.find((n) => n.id === "R3")!.acceptance.map((c) => c.met)).toEqual([false, true]);
+    expect(runBridge(repo, { op: "criterion", args: { nodeId: "R3", index: 5, met: true } })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    expect(runBridge(repo, { op: "criterion", args: { nodeId: "R3", index: -1, met: true } })).toMatchObject({ ok: false });
+  });
+
   it("surfaces review errors as data", () => {
     expect(runBridge(repo, { op: "review", args: { changeIds: ["C9"], reviewed: true } })).toMatchObject({ ok: false, error: { code: "not_found" } });
     expect(runBridge(repo, { op: "review", args: { changeIds: [], reviewed: true } })).toMatchObject({ ok: false, error: { code: "invalid_input" } });

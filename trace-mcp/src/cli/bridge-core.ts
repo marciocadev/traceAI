@@ -13,6 +13,10 @@ export const BridgeRequest = z.discriminatedUnion("op", [
   z.object({ op: z.literal("approve"), args: z.object({ proposalId: z.string().min(1), nodeIds: Ids }) }),
   z.object({ op: z.literal("reject"), args: z.object({ proposalId: z.string().min(1), nodeIds: Ids }) }),
   z.object({
+    op: z.literal("criterion"),
+    args: z.object({ nodeId: z.string().min(1), index: z.number().int().min(0), met: z.boolean() }),
+  }),
+  z.object({
     op: z.literal("review"),
     args: z.object({ changeIds: z.array(z.string().min(1)).min(1).max(500), reviewed: z.boolean() }),
   }),
@@ -41,6 +45,9 @@ export function runBridge(repo: TraceRepo, raw: unknown): BridgeResponse {
         break;
       case "reject":
         repo.rejectProposal(req.args.proposalId, { nodeIds: req.args.nodeIds });
+        break;
+      case "criterion":
+        repo.setCriterion(req.args.nodeId, req.args.index, req.args.met);
         break;
       case "review":
         repo.setReviewed(req.args.changeIds, req.args.reviewed);

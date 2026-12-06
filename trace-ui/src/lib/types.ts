@@ -1,6 +1,7 @@
 // Types come from the MCP server's schema so both sides always agree on the graph shape.
 export {
   ChangeContent,
+  type Criterion,
   ExportedGraph,
   type GraphChange,
   type GraphHookError,

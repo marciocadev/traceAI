@@ -25,6 +25,7 @@ Usage: trace [--project <dir>] [--json] <command>
                                      List captured code changes
   review <Cn[,Cn...]> [--undo]       Mark changes as reviewed (or --undo)        (human, TTY only)
   review --node <Rn>                 Mark every change of a node as reviewed     (human, TTY only)
+  accept <Rn> <i[,i...]> [--undo]    Mark acceptance criteria (1-based) as met   (human, TTY only)
   errors [--clear]                   Hook failures on record (--clear forgets them) (--clear: human, TTY only)
   sessions                           Sessions and the node each one is working on
   export [--out <file>]              Full graph as JSON (stdout if no --out)
@@ -109,7 +110,7 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
           L.push(`  ${n.id} [${n.status}] (${n.kind}) ${n.title}${n.depends_on.length ? `  <- ${n.depends_on.join(", ")}` : ""}`);
           if (n.description) L.push(`      ${n.description}`);
           if (n.scope.length) L.push(`      scope: ${n.scope.join(", ")}`);
-          for (const a of n.acceptance) L.push(`      ✓ ${a}`);
+          n.acceptance.forEach((a, i) => L.push(`      [${a.met ? "x" : " "}] ${i + 1}. ${a.text}`));
         }
         if (d.revisions.length) L.push("", "Amendments:");
         for (const r of d.revisions) {
@@ -120,7 +121,7 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
             L.push(`  ${r.node_id} [${r.state}] UPDATE "${cur?.title}"`);
             if (r.title !== null) L.push(`      title: ${cur?.title} -> ${r.title}`);
             if (r.description !== null) L.push(`      description: ${cur?.description || "(empty)"} -> ${r.description}`);
-            if (r.acceptance) L.push(`      acceptance: ${JSON.stringify(r.acceptance)}`);
+            if (r.acceptance) L.push(`      acceptance: ${JSON.stringify(r.acceptance)} (met state is kept for unchanged criteria)`);
             if (r.depends_on) L.push(`      depends_on: [${cur?.depends_on.join(", ")}] -> [${r.depends_on.join(", ")}]`);
             if (r.scope) L.push(`      scope: [${cur?.scope.join(", ")}] -> [${r.scope.join(", ")}]`);
           }
@@ -183,7 +184,7 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
       emit(list, () =>
         list.length
           ? list
-              .map((n) => `${pad(n.id, 5)} ${pad(n.status, 12)} ${pad(n.kind, 10)} ${n.title}${n.depends_on.length ? `  <- ${n.depends_on.join(", ")}` : ""}`)
+              .map((n) => `${pad(n.id, 5)} ${pad(n.status, 12)} ${pad(n.kind, 10)} ${n.title}${n.acceptance.length ? `  (${n.acceptance.filter((c) => c.met).length}/${n.acceptance.length} criteria)` : ""}${n.depends_on.length ? `  <- ${n.depends_on.join(", ")}` : ""}`)
               .join("\n") + "\n"
           : "No nodes.\n",
       );
@@ -208,6 +209,25 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
       if (ignored.length) {
         io.out(`(${ignored.length} file(s) ignored by the config: ${ignored.join(", ")}. See "ignore" in .trace/config.json)\n`);
       }
+      return 0;
+    }
+
+    case "accept": {
+      if (!io.isTTY) {
+        io.err("Refusing to mark criteria without a terminal. Whether a criterion is met is your call, not the AI's: run it yourself (or use the app).\n");
+        return 3;
+      }
+      const nodeId = rest[0];
+      const nums = (rest[1] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+      if (!nodeId || nums.length === 0) throw new UsageError("'accept' needs a node and criterion numbers (e.g. accept R1 1,2)");
+      const idx = nums.map((s) => {
+        const n = Number(s);
+        if (!Number.isInteger(n) || n < 1) throw new UsageError(`'${s}' is not a criterion number (1, 2, ...)`);
+        return n - 1;
+      });
+      let node = repo.setCriterion(nodeId, idx[0]!, !values.undo);
+      for (const i of idx.slice(1)) node = repo.setCriterion(nodeId, i, !values.undo);
+      io.out(node.acceptance.map((a, i) => `[${a.met ? "x" : " "}] ${i + 1}. ${a.text}`).join("\n") + "\n");
       return 0;
     }
 

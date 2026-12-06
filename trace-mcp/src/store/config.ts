@@ -13,11 +13,17 @@ export const DEFAULT_IGNORE: readonly string[] = [
   "Cargo.lock", "poetry.lock", "uv.lock", "Pipfile.lock", "Gemfile.lock", "composer.lock", "go.sum", ".DS_Store",
 ];
 
+/** `block` refuses `done` while criteria are unmet; `warn` allows it and says so. */
+export const CriteriaMode = z.enum(["block", "warn"]);
+export type CriteriaMode = z.infer<typeof CriteriaMode>;
+
 const ConfigFile = z
   .object({
     scopeMode: ScopeMode.optional(),
     /** When true, a failing PreToolUse hook blocks the tool call instead of letting it through. */
     strict: z.boolean().optional(),
+    /** What `node_set_status(done)` does when acceptance criteria are still unmet. */
+    criteriaMode: CriteriaMode.optional(),
     /** Extra globs the Stop reconciliation skips (same dialect as node scopes). */
     ignore: z.array(z.string()).optional(),
     /** Set false to drop the built-in lockfile list and use only `ignore`. */
@@ -29,11 +35,12 @@ export interface TraceConfig {
   scopeMode: ScopeMode;
   /** Fail closed: a PreToolUse failure denies the tool call. Default false (fail open). */
   strict: boolean;
+  criteriaMode: CriteriaMode;
   /** Effective ignore list: built-in defaults (unless disabled) plus the project's own globs. */
   ignore: string[];
 }
 
-export const DEFAULT_CONFIG: TraceConfig = { scopeMode: "warn", strict: false, ignore: [...DEFAULT_IGNORE] };
+export const DEFAULT_CONFIG: TraceConfig = { scopeMode: "warn", strict: false, criteriaMode: "block", ignore: [...DEFAULT_IGNORE] };
 
 /**
  * Project settings from `.trace/config.json`, with `TRACE_SCOPE_MODE` and `TRACE_STRICT` overriding the file.
@@ -53,6 +60,7 @@ export function loadConfig(
       if (parsed.success) {
         if (parsed.data.scopeMode) config.scopeMode = parsed.data.scopeMode;
         if (parsed.data.strict !== undefined) config.strict = parsed.data.strict;
+        if (parsed.data.criteriaMode) config.criteriaMode = parsed.data.criteriaMode;
         const own: string[] = [];
         for (const g of parsed.data.ignore ?? []) {
           const problem = validateGlob(g);
@@ -68,6 +76,13 @@ export function loadConfig(
 
   if (env["TRACE_STRICT"] !== undefined && env["TRACE_STRICT"] !== "") {
     config.strict = /^(1|true|yes|on)$/i.test(env["TRACE_STRICT"]);
+  }
+
+  const crit = env["TRACE_CRITERIA_MODE"];
+  if (crit) {
+    const parsed = CriteriaMode.safeParse(crit);
+    if (parsed.success) config.criteriaMode = parsed.data;
+    else warnings.push(`TRACE_CRITERIA_MODE="${crit}" is not one of: ${CriteriaMode.options.join(", ")}`);
   }
 
   const fromEnv = env["TRACE_SCOPE_MODE"];
