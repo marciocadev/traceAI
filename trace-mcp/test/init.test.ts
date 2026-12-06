@@ -17,7 +17,9 @@ describe("trace init", () => {
     expect(s.hooks.PreToolUse[0].matcher).toContain("Bash");
     expect(s.hooks.PreToolUse[0].hooks[0].command).toBe('node "/opt/trace/dist/hooks/main.js" pre-tool-use');
     expect(json(".mcp.json").mcpServers.trace).toEqual({ command: "node", args: ["/opt/trace/dist/index.js"] });
-    expect(readFileSync(join(dir, "CLAUDE.md"), "utf8")).toContain("mcp__trace__graph_create");
+    const md0 = readFileSync(join(dir, "CLAUDE.md"), "utf8");
+    expect(md0).toContain("mcp__trace__graph_create");
+    expect(md0).toContain("scope");
     expect(readFileSync(join(dir, ".gitignore"), "utf8")).toBe(".trace/\n");
   });
 

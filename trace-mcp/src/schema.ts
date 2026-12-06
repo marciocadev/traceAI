@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { validateGlob } from "./scope.js";
 
 export const SCHEMA_VERSION = 1;
 
@@ -54,6 +55,15 @@ export type ChangeOperation = z.infer<typeof ChangeOperation>;
 
 const Title = z.string().trim().min(1).max(120);
 const Description = z.string().trim().max(4000);
+const Scope = z
+  .array(z.string().trim())
+  .max(30)
+  .superRefine((globs, ctx) => {
+    globs.forEach((g, i) => {
+      const err = validateGlob(g);
+      if (err) ctx.addIssue({ code: "custom", message: err, path: [i] });
+    });
+  });
 const Acceptance = z.array(z.string().trim().min(1).max(500)).max(20);
 const PromptSpan = z.tuple([z.number().int().min(0), z.number().int().min(0)]).refine(([a, b]) => a <= b, {
   message: "prompt_span must be [start, end] with start <= end",
@@ -70,6 +80,8 @@ export const NewNodeInput = z.object({
   kind: NodeKind.default("explicit"),
   depends_on: z.array(z.string().trim().min(1)).default([]),
   acceptance: Acceptance.default([]),
+  /** Files this node may touch (globs, project-relative). Empty = unrestricted. */
+  scope: Scope.default([]),
   prompt_span: PromptSpan.optional(),
 });
 export type NewNodeInput = z.infer<typeof NewNodeInput>;
@@ -81,6 +93,7 @@ export const UpdateNodeInput = z.object({
   description: Description.optional(),
   depends_on: z.array(z.string().trim().min(1)).optional(),
   acceptance: Acceptance.optional(),
+  scope: Scope.optional(),
 });
 export type UpdateNodeInput = z.infer<typeof UpdateNodeInput>;
 
@@ -111,6 +124,7 @@ export const GraphNode = z.object({
   status: NodeStatus,
   depends_on: z.array(z.string()),
   acceptance: z.array(z.string()),
+  scope: z.array(z.string()),
   prompt_id: z.string(),
   proposal_id: z.string(),
   prompt_span: z.tuple([z.number(), z.number()]).nullable(),
@@ -137,6 +151,8 @@ export const GraphChange = z.object({
   /** Full before/after text is stored and can be fetched with `getChangeContents`. */
   has_content: z.boolean(),
   content_skipped: ContentSkipped.nullable(),
+  /** The change's node has a scope and this file is outside it. */
+  out_of_scope: z.boolean(),
 });
 export type GraphChange = z.infer<typeof GraphChange>;
 
@@ -166,6 +182,7 @@ export const GraphRevision = z.object({
   description: z.string().nullable(),
   depends_on: z.array(z.string()).nullable(),
   acceptance: z.array(z.string()).nullable(),
+  scope: z.array(z.string()).nullable(),
   reason: z.string().nullable(),
   superseded_by: z.string().nullable(),
   state: z.enum(["pending", "applied", "rejected"]),

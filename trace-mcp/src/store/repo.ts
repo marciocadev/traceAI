@@ -1,5 +1,6 @@
 import { deflateSync, inflateSync } from "node:zlib";
 import type { DatabaseSync } from "node:sqlite";
+import { matchesScope } from "../scope.js";
 import { tx } from "./db.js";
 import {
   APPROVED_OR_BEYOND,
@@ -129,6 +130,7 @@ export class TraceRepo {
       status: r["status"] as NodeStatus,
       depends_on: deps,
       acceptance: JSON.parse(r["acceptance"] as string) as string[],
+      scope: JSON.parse((r["scope"] as string | null) ?? "[]") as string[],
       prompt_id: r["prompt_id"] as string,
       proposal_id: r["proposal_id"] as string,
       prompt_span: start === null || end === null ? null : [start, end],
@@ -153,6 +155,7 @@ export class TraceRepo {
       tool_use_id: (r["tool_use_id"] as string | null) ?? null,
       rationale: (r["rationale"] as string | null) ?? null,
       ts: r["ts"] as string,
+      out_of_scope: Boolean(r["out_of_scope"]),
       has_content: Boolean(r["has_content"]),
       content_skipped: ((r["content_skipped"] as string | null) ?? null) as ContentSkipped | null,
     };
@@ -169,6 +172,7 @@ export class TraceRepo {
       description: (r["description"] as string | null) ?? null,
       depends_on: j(r["depends_on"]),
       acceptance: j(r["acceptance"]),
+      scope: j(r["scope"]),
       reason: (r["reason"] as string | null) ?? null,
       superseded_by: (r["superseded_by"] as string | null) ?? null,
       state: r["state"] as GraphRevision["state"],
@@ -365,10 +369,10 @@ export class TraceRepo {
         if (deps.includes(id)) throw new TraceError("cycle", `Node "${n.ref}" depends on itself`);
         adj.set(id, deps);
         this.run(
-          `INSERT INTO nodes(id, title, description, kind, status, acceptance, prompt_id, proposal_id,
+          `INSERT INTO nodes(id, title, description, kind, status, acceptance, scope, prompt_id, proposal_id,
                              span_start, span_end, created_at, updated_at)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-          id, n.title, n.description, n.kind, "proposed", JSON.stringify(n.acceptance), promptId, proposalId,
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          id, n.title, n.description, n.kind, "proposed", JSON.stringify(n.acceptance), JSON.stringify(n.scope), promptId, proposalId,
           n.prompt_span?.[0] ?? null, n.prompt_span?.[1] ?? null, ts, ts,
         );
       }
@@ -390,12 +394,13 @@ export class TraceRepo {
           adj.set(target.id, deps);
         }
         this.run(
-          `INSERT INTO node_revisions(id, node_id, proposal_id, action, title, description, depends_on, acceptance, state, created_at)
-           VALUES(?,?,?,?,?,?,?,?,?,?)`,
+          `INSERT INTO node_revisions(id, node_id, proposal_id, action, title, description, depends_on, acceptance, scope, state, created_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
           this.nextId("next_revision", "V"), target.id, proposalId, "update",
           u.title ?? null, u.description ?? null,
           deps ? JSON.stringify(deps) : null,
           u.acceptance ? JSON.stringify(u.acceptance) : null,
+          u.scope ? JSON.stringify(u.scope) : null,
           "pending", ts,
         );
       }
@@ -501,8 +506,9 @@ export class TraceRepo {
         if (r.action === "update") {
           this.run(
             `UPDATE nodes SET title = COALESCE(?, title), description = COALESCE(?, description),
-                              acceptance = COALESCE(?, acceptance), updated_at = ? WHERE id = ?`,
-            r.title, r.description, r.acceptance ? JSON.stringify(r.acceptance) : null, ts, target.id,
+                              acceptance = COALESCE(?, acceptance), scope = COALESCE(?, scope), updated_at = ? WHERE id = ?`,
+            r.title, r.description, r.acceptance ? JSON.stringify(r.acceptance) : null,
+            r.scope ? JSON.stringify(r.scope) : null, ts, target.id,
           );
           if (r.depends_on) {
             this.run("DELETE FROM node_deps WHERE node_id = ?", target.id);
@@ -706,25 +712,29 @@ export class TraceRepo {
       }
       let nodeId: string | null = null;
       let attribution: Attribution = "unattributed";
+      let owner: GraphNode | null = null;
       if (input.nodeId) {
-        nodeId = this.requireNode(input.nodeId).id;
+        owner = this.requireNode(input.nodeId);
+        nodeId = owner.id;
         attribution = "declared";
       } else if (input.attribute !== false) {
         const active = this.getActive(input.sessionId);
         if (active) {
+          owner = active;
           nodeId = active.id;
           attribution = "active";
         }
       }
+      const outOfScope = owner !== null && !matchesScope(owner.scope, input.file);
       this.touchSession(input.sessionId);
       const id = this.nextId("next_change", "C");
       this.run(
         `INSERT INTO changes(id, node_id, attribution, session_id, tool, file, operation, patch,
-                             before_hash, after_hash, tool_use_id, rationale, ts)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                             before_hash, after_hash, tool_use_id, rationale, ts, out_of_scope)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         id, nodeId, attribution, input.sessionId, input.tool, input.file, input.operation, input.patch,
         input.beforeHash ?? null, input.afterHash ?? null, input.toolUseId ?? null, input.rationale ?? null,
-        this.now(),
+        this.now(), outOfScope ? 1 : 0,
       );
       if (input.contents) {
         const { before, after } = input.contents;
@@ -759,12 +769,12 @@ export class TraceRepo {
   /** The model claims a captured change for a node (or explains it). Makes it "declared". */
   annotateChange(changeId: string, nodeId: string, rationale?: string): GraphChange {
     return tx(this.db, () => {
-      const c = this.get("SELECT id FROM changes WHERE id = ?", changeId);
+      const c = this.get("SELECT id, file FROM changes WHERE id = ?", changeId);
       if (!c) throw new TraceError("not_found", `Change ${changeId} does not exist`);
-      this.requireNode(nodeId);
+      const node = this.requireNode(nodeId);
       this.run(
-        "UPDATE changes SET node_id = ?, attribution = 'declared', rationale = COALESCE(?, rationale) WHERE id = ?",
-        nodeId, rationale ?? null, changeId,
+        "UPDATE changes SET node_id = ?, attribution = 'declared', rationale = COALESCE(?, rationale), out_of_scope = ? WHERE id = ?",
+        nodeId, rationale ?? null, matchesScope(node.scope, c["file"] as string) ? 0 : 1, changeId,
       );
       return this.mapChange(this.get(`${CHANGE_SELECT} WHERE c.id = ?`, changeId)!);
     });

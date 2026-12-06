@@ -5,12 +5,12 @@ import type { ExportedGraph, GraphChange, GraphNode } from "./types";
 
 const T = "2026-12-06T10:00:00Z";
 const node = (id: string, status: GraphNode["status"], depends_on: string[] = []): GraphNode => ({
-  id, title: `Nó ${id}`, description: "", kind: "explicit", status, depends_on, acceptance: [],
+  id, title: `Nó ${id}`, description: "", kind: "explicit", status, depends_on, acceptance: [], scope: [],
   prompt_id: "P1", proposal_id: "PR1", prompt_span: null, superseded_by: null, created_at: T, updated_at: T,
 });
 const change = (id: string, node_id: string | null, patch = "@@ -1 +1 @@\n-a\n+b\n+c\n"): GraphChange => ({
   id, node_id, attribution: node_id ? "active" : "unattributed", session_id: "S", tool: "Edit", file: `f${id}.ts`,
-  operation: "modify", patch, before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: T, has_content: true, content_skipped: null,
+  operation: "modify", patch, before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: T, has_content: true, content_skipped: null, out_of_scope: false,
 });
 const graph = (over: Partial<ExportedGraph> = {}): ExportedGraph => ({
   schema_version: 1, project_id: "p", exported_at: T, prompts: [], proposals: [], nodes: [], revisions: [],
@@ -49,9 +49,18 @@ describe("indexGraph / buildFlow", () => {
   const idx = indexGraph(g);
 
   it("aggregates changes per node and isolates orphans", () => {
-    expect(idx.statsByNode.get("R2")).toEqual({ changes: 2, added: 4, removed: 2, files: 2 });
+    expect(idx.statsByNode.get("R2")).toEqual({ changes: 2, added: 4, removed: 2, files: 2, outOfScope: 0 });
     expect(idx.orphanChanges.map((c) => c.id)).toEqual(["C4"]);
     expect(idx.dependents.get("R1")).toEqual(["R2"]);
+  });
+
+  it("counts out-of-scope changes per node and overall", () => {
+    const flagged = indexGraph(graph({
+      nodes: [node("R1", "in_progress")],
+      changes: [change("C1", "R1"), { ...change("C2", "R1"), out_of_scope: true }, { ...change("C3", null), out_of_scope: false }],
+    }));
+    expect(flagged.statsByNode.get("R1")?.outOfScope).toBe(1);
+    expect(summarize(flagged).outOfScope).toBe(1);
   });
 
   it("counts only open sessions as working on a node", () => {
@@ -83,6 +92,6 @@ describe("indexGraph / buildFlow", () => {
   });
 
   it("summarizes live nodes", () => {
-    expect(summarize(idx)).toEqual({ total: 3, inProgress: 1, done: 1, proposed: 1, orphans: 1 });
+    expect(summarize(idx)).toEqual({ total: 3, inProgress: 1, done: 1, proposed: 1, orphans: 1, outOfScope: 0 });
   });
 });

@@ -40,6 +40,11 @@ function RequirementNode({ data, selected }: NodeProps<RequirementFlowNode>) {
           <>
             {stats.changes} mud. · {stats.files} arq. · <span className="text-emerald-600 dark:text-emerald-400">+{stats.added}</span>{" "}
             <span className="text-rose-600 dark:text-rose-400">−{stats.removed}</span>
+            {stats.outOfScope > 0 && (
+              <span className="ml-1.5 font-semibold text-amber-600 dark:text-amber-400" title={`${stats.outOfScope} mudança(s) fora do escopo deste requisito`}>
+                ⚠ {stats.outOfScope} fora
+              </span>
+            )}
           </>
         )}
       </p>

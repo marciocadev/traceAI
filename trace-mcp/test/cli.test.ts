@@ -64,6 +64,21 @@ describe("trace CLI", () => {
     expect(err).toMatch(/unknown status/);
   });
 
+  it("shows scopes in proposals and flags out-of-scope changes", () => {
+    repo.createProposal({ prompt_text: "x", session_id: "A", new_nodes: [{ ref: "s", title: "Scoped", scope: ["src/auth/**"] }] });
+    trace(["show", "PR2"]);
+    expect(out).toContain("escopo: src/auth/**");
+    trace(["approve", "PR1"]);
+    trace(["approve", "PR2"]);
+    repo.activate("A", "R3");
+    repo.recordChange({ sessionId: "A", tool: "Edit", file: "infra/ci.yml", operation: "modify", patch: "x" });
+    repo.recordChange({ sessionId: "A", tool: "Edit", file: "src/auth/a.ts", operation: "modify", patch: "x" });
+    trace(["changes"]);
+    const lines = out.trim().split("\n");
+    expect(lines.find((l) => l.includes("infra/ci.yml"))).toContain("fora do escopo");
+    expect(lines.find((l) => l.includes("src/auth/a.ts"))).not.toContain("fora do escopo");
+  });
+
   it("lists nodes, changes, sessions and exports JSON", () => {
     trace(["approve", "PR1"]);
     repo.activate("A", "R1");

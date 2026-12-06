@@ -12,6 +12,8 @@ export interface NodeStats {
   added: number;
   removed: number;
   files: number;
+  /** Changes outside the node's declared scope. */
+  outOfScope: number;
 }
 
 export interface GraphIndex {
@@ -36,7 +38,13 @@ function statsOf(changes: GraphChange[]): NodeStats {
     added += d.added;
     removed += d.removed;
   }
-  return { changes: changes.length, added, removed, files: new Set(changes.map((c) => c.file)).size };
+  return {
+    changes: changes.length,
+    added,
+    removed,
+    files: new Set(changes.map((c) => c.file)).size,
+    outOfScope: changes.filter((c) => c.out_of_scope).length,
+  };
 }
 
 function groupBy<T>(items: T[], key: (t: T) => string | null): Map<string, T[]> {
@@ -107,7 +115,7 @@ export interface FlowEdgeSpec {
   dashed: boolean;
 }
 
-export const EMPTY_STATS: NodeStats = { changes: 0, added: 0, removed: 0, files: 0 };
+export const EMPTY_STATS: NodeStats = { changes: 0, added: 0, removed: 0, files: 0, outOfScope: 0 };
 
 /** Lays the requirement DAG out left→right (dependencies on the left) plus the "no requirement" node below. */
 export function buildFlow(
@@ -165,7 +173,7 @@ export function buildFlow(
 
 // --------------------------------------------------------------- summary
 
-export function summarize(idx: GraphIndex): Record<"total" | "inProgress" | "done" | "proposed" | "orphans", number> {
+export function summarize(idx: GraphIndex): Record<"total" | "inProgress" | "done" | "proposed" | "orphans" | "outOfScope", number> {
   const live = idx.graph.nodes.filter((n) => !STATUS[n.status].inactive);
   return {
     total: live.length,
@@ -173,5 +181,6 @@ export function summarize(idx: GraphIndex): Record<"total" | "inProgress" | "don
     done: live.filter((n) => n.status === "done").length,
     proposed: live.filter((n) => n.status === "proposed").length,
     orphans: idx.orphanChanges.length,
+    outOfScope: idx.graph.changes.filter((c) => c.out_of_scope).length,
   };
 }

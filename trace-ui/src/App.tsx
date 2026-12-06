@@ -109,6 +109,11 @@ export function App() {
           >
             {counts.orphans ? `⚠ ${counts.orphans} sem requisito` : "✓ nada sem requisito"}
           </button>
+          {counts.outOfScope > 0 && (
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-400/15 dark:text-amber-300" title="Mudanças fora do escopo declarado do nó">
+              ⚠ {counts.outOfScope} fora do escopo
+            </span>
+          )}
           {!api.isDemo() && <Button onClick={pick} className="py-1 text-xs">Trocar projeto…</Button>}
         </div>
       </header>
