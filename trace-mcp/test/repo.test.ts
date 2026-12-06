@@ -1,0 +1,352 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { DatabaseSync } from "node:sqlite";
+import { openDb } from "../src/store/db.js";
+import { TraceError, TraceRepo } from "../src/store/repo.js";
+
+let db: DatabaseSync;
+let repo: TraceRepo;
+let t = 0;
+const S = "sess1";
+
+beforeEach(() => {
+  db = openDb(":memory:");
+  t = 0;
+  repo = new TraceRepo(db, { projectId: "proj", now: () => `2026-12-06T10:00:${String(t++).padStart(2, "0")}Z` });
+});
+
+const code = (fn: () => unknown): string | undefined => {
+  try { fn(); } catch (e) { if (e instanceof TraceError) return e.code; throw e; }
+  return undefined;
+};
+
+/** Proposes a -> b (b depends on a) and approves everything. */
+function seedApproved() {
+  const p = repo.createProposal({
+    prompt_text: "login com JWT",
+    session_id: S,
+    new_nodes: [
+      { ref: "a", title: "Modelo de usuário" },
+      { ref: "b", title: "Endpoint de login", depends_on: ["a"], acceptance: ["401 com senha errada"] },
+    ],
+  });
+  repo.approveProposal(p.proposal_id);
+  return p;
+}
+
+describe("createProposal", () => {
+  it("creates proposed nodes with stable project ids and resolves refs", () => {
+    const p = repo.createProposal({
+      prompt_text: "x",
+      session_id: S,
+      new_nodes: [
+        { ref: "b", title: "B", depends_on: ["a"] }, // forward ref
+        { ref: "a", title: "A" },
+      ],
+    });
+    expect(p.node_ids).toEqual({ b: "R1", a: "R2" });
+    expect(repo.getNode("R1")).toMatchObject({ status: "proposed", depends_on: ["R2"], proposal_id: p.proposal_id });
+    expect(repo.listProposals("pending")).toHaveLength(1);
+  });
+
+  it("keeps ids stable across prompts", () => {
+    seedApproved();
+    const p2 = repo.createProposal({
+      prompt_text: "agora OAuth",
+      session_id: S,
+      new_nodes: [{ ref: "o", title: "OAuth", depends_on: ["R2"] }],
+    });
+    expect(p2.node_ids["o"]).toBe("R3");
+    expect(p2.prompt_id).toBe("P2");
+  });
+
+  it("rejects cycles, self-dependency and unknown deps", () => {
+    expect(code(() => repo.createProposal({ prompt_text: "x", session_id: S, new_nodes: [
+      { ref: "a", title: "A", depends_on: ["b"] }, { ref: "b", title: "B", depends_on: ["a"] } ] }))).toBe("cycle");
+    expect(code(() => repo.createProposal({ prompt_text: "x", session_id: S, new_nodes: [
+      { ref: "a", title: "A", depends_on: ["a"] } ] }))).toBe("cycle");
+    expect(code(() => repo.createProposal({ prompt_text: "x", session_id: S, new_nodes: [
+      { ref: "a", title: "A", depends_on: ["R99"] } ] }))).toBe("not_found");
+    // failed proposals leave nothing behind
+    expect(repo.listNodes()).toHaveLength(0);
+    expect(repo.listProposals()).toHaveLength(0);
+  });
+
+  it("rejects an update that would create a cycle with existing nodes", () => {
+    seedApproved(); // R2 depends on R1
+    expect(code(() => repo.createProposal({ prompt_text: "x", session_id: S, updates: [
+      { node_id: "R1", depends_on: ["R2"] } ] }))).toBe("cycle");
+  });
+
+  it("rejects empty proposals and duplicate refs", () => {
+    expect(code(() => repo.createProposal({ prompt_text: "x", session_id: S }))).toBe("invalid_input");
+    expect(code(() => repo.createProposal({ prompt_text: "x", session_id: S, new_nodes: [
+      { ref: "a", title: "A" }, { ref: "a", title: "A2" } ] }))).toBe("invalid_input");
+  });
+});
+
+describe("approval gate", () => {
+  it("blocks activation until approved", () => {
+    repo.createProposal({ prompt_text: "x", session_id: S, new_nodes: [{ ref: "a", title: "A" }] });
+    expect(code(() => repo.activate(S, "R1"))).toBe("invalid_state");
+    expect(repo.checkGate(S)).toMatchObject({ ok: false, code: "no_active_node" });
+  });
+
+  it("allows activation after approval and flips status to in_progress", () => {
+    seedApproved();
+    expect(repo.activate(S, "R1").status).toBe("in_progress");
+    const gate = repo.checkGate(S);
+    expect(gate.ok && gate.node.id).toBe("R1");
+  });
+
+  it("the model-facing setStatus cannot approve", () => {
+    repo.createProposal({ prompt_text: "x", session_id: S, new_nodes: [{ ref: "a", title: "A" }] });
+    expect(code(() => repo.setStatus("R1", "in_progress"))).toBe("invalid_state");
+    expect(repo.getNode("R1")?.status).toBe("proposed");
+  });
+
+  it("refuses to approve a node whose dependency is not approved", () => {
+    repo.createProposal({ prompt_text: "x", session_id: S, new_nodes: [
+      { ref: "a", title: "A" }, { ref: "b", title: "B", depends_on: ["a"] } ] });
+    expect(code(() => repo.approveProposal("PR1", { nodeIds: ["R2"] }))).toBe("dependency_not_approved");
+    expect(repo.getNode("R2")?.status).toBe("proposed");
+  });
+
+  it("supports partial approval; proposal settles when nothing is pending", () => {
+    repo.createProposal({ prompt_text: "x", session_id: S, new_nodes: [
+      { ref: "a", title: "A" }, { ref: "b", title: "B" } ] });
+    repo.approveProposal("PR1", { nodeIds: ["R1"] });
+    expect(repo.getNode("R1")?.status).toBe("approved");
+    expect(repo.getNode("R2")?.status).toBe("proposed");
+    expect(repo.listProposals("pending")).toHaveLength(1);
+    repo.rejectProposal("PR1", { nodeIds: ["R2"] });
+    expect(repo.getNode("R2")?.status).toBe("rejected");
+    expect(repo.listProposals()[0]).toMatchObject({ status: "approved" });
+  });
+
+  it("rejecting a node cascades to its pending dependents; all-rejected => rejected proposal", () => {
+    repo.createProposal({ prompt_text: "x", session_id: S, new_nodes: [
+      { ref: "a", title: "A" }, { ref: "b", title: "B", depends_on: ["a"] } ] });
+    repo.rejectProposal("PR1", { nodeIds: ["R1"] });
+    expect(repo.listNodes().map((n) => n.status)).toEqual(["rejected", "rejected"]);
+    expect(repo.listProposals()[0]).toMatchObject({ status: "rejected" });
+  });
+
+  it("cannot decide a proposal twice", () => {
+    seedApproved();
+    expect(code(() => repo.approveProposal("PR1"))).toBe("invalid_state");
+    expect(code(() => repo.rejectProposal("PR1"))).toBe("invalid_state");
+  });
+});
+
+describe("amendments (updates and drops)", () => {
+  it("updates take effect only after approval", () => {
+    seedApproved();
+    const p = repo.createProposal({ prompt_text: "renomeia", session_id: S, updates: [
+      { node_id: "R1", title: "Modelo de usuário v2", acceptance: ["tem email único"] } ] });
+    expect(repo.getNode("R1")?.title).toBe("Modelo de usuário");
+    repo.approveProposal(p.proposal_id);
+    expect(repo.getNode("R1")).toMatchObject({ title: "Modelo de usuário v2", acceptance: ["tem email único"] });
+    expect(repo.exportGraph().revisions[0]).toMatchObject({ state: "applied", action: "update" });
+  });
+
+  it("supersedes a node and clears its active pointer", () => {
+    seedApproved();
+    repo.activate(S, "R2");
+    const p = repo.createProposal({ prompt_text: "troca", session_id: S,
+      new_nodes: [{ ref: "n", title: "Login via OAuth", depends_on: ["R1"] }],
+      drops: [{ node_id: "R2", reason: "substituído", superseded_by: "n" }] });
+    repo.approveProposal(p.proposal_id);
+    expect(repo.getNode("R2")).toMatchObject({ status: "superseded", superseded_by: "R3" });
+    expect(repo.getActive(S)).toBeNull();
+  });
+
+  it("refuses to drop a node that live nodes still depend on", () => {
+    seedApproved(); // R2 depends on R1
+    const p = repo.createProposal({ prompt_text: "x", session_id: S, drops: [{ node_id: "R1" }] });
+    expect(code(() => repo.approveProposal(p.proposal_id))).toBe("has_live_dependents");
+    expect(repo.getNode("R1")?.status).toBe("approved"); // rolled back
+  });
+
+  it("allows dropping a node together with its dependents", () => {
+    seedApproved();
+    const p = repo.createProposal({ prompt_text: "x", session_id: S, drops: [{ node_id: "R1" }, { node_id: "R2" }] });
+    repo.approveProposal(p.proposal_id);
+    expect(repo.listNodes().map((n) => n.status)).toEqual(["dropped", "dropped"]);
+  });
+
+  it("a done node can be reopened by activation", () => {
+    seedApproved();
+    repo.activate(S, "R1");
+    repo.setStatus("R1", "done");
+    expect(repo.activate(S, "R1").status).toBe("in_progress");
+  });
+});
+
+describe("changes and attribution", () => {
+  const base = { sessionId: S, tool: "Edit", file: "src/a.ts", operation: "modify", patch: "@@ -1 +1 @@\n-a\n+b\n" } as const;
+
+  it("is unattributed when nothing is active", () => {
+    seedApproved();
+    const c = repo.recordChange(base);
+    expect(c).toMatchObject({ node_id: null, attribution: "unattributed" });
+    expect(repo.listChanges({ unattributed: true })).toHaveLength(1);
+  });
+
+  it("uses the active node, or the declared one when the model cites it", () => {
+    seedApproved();
+    repo.activate(S, "R1");
+    expect(repo.recordChange(base)).toMatchObject({ node_id: "R1", attribution: "active" });
+    expect(repo.recordChange({ ...base, nodeId: "R2" })).toMatchObject({ node_id: "R2", attribution: "declared" });
+    expect(repo.listChanges({ nodeId: "R1" })).toHaveLength(1);
+  });
+
+  it("is idempotent on tool_use_id", () => {
+    seedApproved();
+    const a = repo.recordChange({ ...base, toolUseId: "toolu_1" });
+    const b = repo.recordChange({ ...base, toolUseId: "toolu_1" });
+    expect(b.id).toBe(a.id);
+    expect(repo.listChanges()).toHaveLength(1);
+  });
+
+  it("annotateChange claims an unattributed change as declared", () => {
+    seedApproved();
+    const c = repo.recordChange(base);
+    const d = repo.annotateChange(c.id, "R2", "necessário para o endpoint");
+    expect(d).toMatchObject({ node_id: "R2", attribution: "declared", rationale: "necessário para o endpoint" });
+    expect(repo.listChanges({ unattributed: true })).toHaveLength(0);
+  });
+
+  it("rejects changes for unknown nodes", () => {
+    expect(code(() => repo.recordChange({ ...base, nodeId: "R42" }))).toBe("not_found");
+  });
+});
+
+describe("exportGraph", () => {
+  it("exports a consistent snapshot", () => {
+    seedApproved();
+    repo.activate(S, "R1");
+    repo.recordChange({ sessionId: S, tool: "Write", file: "f.ts", operation: "create", patch: "+x" });
+    const g = repo.exportGraph();
+    expect(g).toMatchObject({ schema_version: 1, project_id: "proj", active_nodes: { [S]: "R1" } });
+    expect(g.nodes).toHaveLength(2);
+    expect(g.changes).toHaveLength(1);
+    expect(g.prompts[0]?.text).toBe("login com JWT");
+  });
+});
+
+describe("multiple sessions", () => {
+  const edit = (sessionId: string) =>
+    repo.recordChange({ sessionId, tool: "Edit", file: "a.ts", operation: "modify", patch: "-a\n+b\n" });
+
+  it("keeps the active node strictly per session", () => {
+    seedApproved();
+    repo.activate("A", "R1");
+    repo.activate("B", "R2");
+    expect(repo.getActive("A")?.id).toBe("R1");
+    expect(repo.getActive("B")?.id).toBe("R2");
+    expect(repo.getActive("C")).toBeNull();
+  });
+
+  it("attributes each session's edits to its own node, and an idle session's edits to nothing", () => {
+    seedApproved();
+    repo.activate("A", "R1");
+    repo.activate("B", "R2");
+    expect(edit("A")).toMatchObject({ node_id: "R1", attribution: "active" });
+    expect(edit("B")).toMatchObject({ node_id: "R2", attribution: "active" });
+    expect(edit("C")).toMatchObject({ node_id: null, attribution: "unattributed" });
+  });
+
+  it("gates each session independently and names the session id in the message", () => {
+    seedApproved();
+    repo.activate("A", "R1");
+    expect(repo.checkGate("A").ok).toBe(true);
+    const g = repo.checkGate("B");
+    expect(g.ok).toBe(false);
+    if (!g.ok) expect(g.message).toContain('session_id="B"');
+  });
+
+  it("two sessions may work on the same node; ending one leaves the other intact", () => {
+    seedApproved();
+    repo.activate("A", "R1");
+    repo.activate("B", "R1");
+    repo.endSession("A");
+    expect(repo.getActive("A")).toBeNull();
+    expect(repo.getActive("B")?.id).toBe("R1");
+  });
+
+  it("registers sessions (explicitly or via recorded changes) and reports them", () => {
+    seedApproved();
+    repo.touchSession("A", { cwd: "/p" });
+    repo.activate("A", "R1");
+    edit("B"); // auto-registers B
+    repo.endSession("A");
+    const s = Object.fromEntries(repo.listSessions().map((x) => [x.id, x]));
+    expect(s["A"]).toMatchObject({ cwd: "/p", active_node: null });
+    expect(s["A"]?.ended_at).not.toBeNull();
+    expect(s["B"]).toMatchObject({ ended_at: null });
+    // resuming reopens
+    repo.touchSession("A");
+    expect(repo.listSessions().find((x) => x.id === "A")?.ended_at).toBeNull();
+  });
+
+  it("dropping a node releases it from every session", () => {
+    seedApproved();
+    repo.activate("A", "R2");
+    repo.activate("B", "R2");
+    const p = repo.createProposal({ prompt_text: "x", session_id: "A", drops: [{ node_id: "R2" }] });
+    repo.approveProposal(p.proposal_id);
+    expect(repo.getActive("A")).toBeNull();
+    expect(repo.getActive("B")).toBeNull();
+  });
+});
+
+describe("change contents", () => {
+  const side = (text: string | null, skipped: "binary" | "too_large" | "sensitive" | null = null) => ({ exists: text !== null || skipped !== null, text, skipped });
+  const base = { sessionId: "A", tool: "Edit", file: "a.ts", operation: "modify", patch: "-a\n+b\n" } as const;
+
+  it("stores whole-file text before/after and round-trips it exactly (compressed)", () => {
+    const before = "línha 1\n".repeat(5000);
+    const after = before + "ação nova\n";
+    const c = repo.recordChange({ ...base, contents: { before: side(before), after: side(after) } });
+    expect(c).toMatchObject({ has_content: true, content_skipped: null });
+    expect(repo.getChangeContents([c.id])[c.id]).toEqual({ before: side(before), after: side(after) });
+    const raw = db.prepare("SELECT length(before_text) AS n FROM change_contents").get() as { n: number };
+    expect(raw.n).toBeLessThan(before.length / 10); // zlib actually shrank it
+  });
+
+  it("keeps create/delete semantics and empty files distinct from absent ones", () => {
+    const created = repo.recordChange({ ...base, operation: "create", contents: { before: side(null), after: side("") } });
+    const got = repo.getChangeContents([created.id])[created.id]!;
+    expect(got.before).toEqual({ exists: false, text: null, skipped: null });
+    expect(got.after).toEqual({ exists: true, text: "", skipped: null });
+  });
+
+  it("flags skipped content and reports it on the change", () => {
+    const c = repo.recordChange({ ...base, file: ".env", contents: { before: side(null, "sensitive"), after: side(null, "sensitive") } });
+    expect(c).toMatchObject({ has_content: false, content_skipped: "sensitive" });
+    expect(repo.getChangeContents([c.id])[c.id]!.after.text).toBeNull();
+  });
+
+  it("changes recorded without contents have none; unknown ids are omitted", () => {
+    const c = repo.recordChange(base);
+    expect(c).toMatchObject({ has_content: false, content_skipped: null });
+    expect(repo.getChangeContents([c.id, "C999"])).toEqual({});
+    expect(repo.listChanges()[0]!.has_content).toBe(false);
+  });
+
+  it("does not store contents twice for a replayed tool_use_id", () => {
+    const input = { ...base, toolUseId: "t1", contents: { before: side("a"), after: side("b") } };
+    const a = repo.recordChange(input);
+    expect(repo.recordChange(input).id).toBe(a.id);
+    expect((db.prepare("SELECT COUNT(*) AS n FROM change_contents").get() as { n: number }).n).toBe(1);
+  });
+
+  it("filters still work with the joined select", () => {
+    seedApproved();
+    repo.activate("A", "R1");
+    repo.recordChange(base);
+    repo.recordChange({ ...base, file: "z.ts", nodeId: "R2" });
+    expect(repo.listChanges({ nodeId: "R2" }).map((c) => c.file)).toEqual(["z.ts"]);
+    expect(repo.listChanges({ file: "a.ts" })).toHaveLength(1);
+  });
+});

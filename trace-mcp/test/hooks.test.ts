@@ -1,0 +1,307 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { openDb } from "../src/store/db.js";
+import { TraceRepo } from "../src/store/repo.js";
+import { handle, type HookCtx, type HookEvent, type HookInput } from "../src/hooks/handlers.js";
+
+let dir: string;
+let repo: TraceRepo;
+let ctx: HookCtx;
+let n = 0;
+
+const git = (...a: string[]) => execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" });
+const write = (rel: string, text: string) => {
+  mkdirSync(join(dir, rel, ".."), { recursive: true });
+  writeFileSync(join(dir, rel), text);
+};
+const read = (rel: string) => readFileSync(join(dir, rel), "utf8");
+
+function fire(event: HookEvent, input: Partial<HookInput> & { session_id: string }) {
+  const res = handle(event, ctx, { cwd: dir, ...input });
+  const out = res.stdout && res.stdout.startsWith("{") ? JSON.parse(res.stdout) : null;
+  return { ...res, json: out?.hookSpecificOutput as Record<string, string> | undefined };
+}
+
+/** Simulates Claude Code running an Edit/Write: Pre hook, the tool itself, Post hook. */
+function tool(session: string, name: "Edit" | "Write", file: string, apply: () => void, extra: Record<string, unknown> = {}) {
+  const id = `toolu_${++n}`;
+  const base = { session_id: session, tool_name: name, tool_use_id: id, tool_input: { file_path: join(dir, file), ...extra } };
+  const pre = fire("pre-tool-use", base);
+  if (pre.json?.permissionDecision === "deny") return { pre, post: null };
+  apply();
+  const post = fire("post-tool-use", { ...base, tool_response: { filePath: join(dir, file) } });
+  return { pre, post };
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "trace-hooks-"));
+  git("init", "-q");
+  git("config", "user.email", "t@t");
+  git("config", "user.name", "t");
+  write("src/a.ts", "export const a = 1;\n");
+  git("add", "-A");
+  git("commit", "-qm", "init");
+  repo = new TraceRepo(openDb(":memory:"), { projectId: "p" });
+  ctx = { repo, projectDir: dir };
+  const p = repo.createProposal({ prompt_text: "x", session_id: "A", new_nodes: [{ ref: "a", title: "A" }, { ref: "b", title: "B" }] });
+  repo.approveProposal(p.proposal_id);
+});
+
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("SessionStart", () => {
+  it("tells the model its session id and registers the session", () => {
+    const r = fire("session-start", { session_id: "A", source: "startup" });
+    expect(r.stdout).toContain("trace session_id: A");
+    expect(r.stdout).toContain('session_id="A"');
+    expect(repo.listSessions().map((s) => s.id)).toEqual(["A"]);
+  });
+});
+
+describe("PreToolUse gate", () => {
+  it("denies Edit/Write without an active node, naming the session id", () => {
+    const { pre } = tool("A", "Edit", "src/a.ts", () => write("src/a.ts", "x"));
+    expect(pre.json).toMatchObject({ hookEventName: "PreToolUse", permissionDecision: "deny" });
+    expect(pre.json?.permissionDecisionReason).toContain('session_id="A"');
+    expect(read("src/a.ts")).toBe("export const a = 1;\n"); // tool never ran in the sim
+  });
+
+  it("allows once a node is active and emits no allow decision (permissions stay normal)", () => {
+    repo.activate("A", "R1");
+    const { pre } = tool("A", "Edit", "src/a.ts", () => write("src/a.ts", "export const a = 2;\n"));
+    expect(pre.stdout).toBeUndefined();
+    expect(pre.exitCode).toBe(0);
+  });
+
+  it("never lets one session ride on another's active node", () => {
+    repo.activate("A", "R1");
+    const { pre } = tool("B", "Write", "src/b.ts", () => write("src/b.ts", "b"));
+    expect(pre.json?.permissionDecision).toBe("deny");
+  });
+
+  it("denies writes into .trace/", () => {
+    repo.activate("A", "R1");
+    const { pre } = tool("A", "Write", ".trace/graph.db", () => undefined);
+    expect(pre.json?.permissionDecision).toBe("deny");
+  });
+
+  it("denies Bash that approves proposals or touches the store, allows ordinary commands", () => {
+    const bash = (command: string) =>
+      fire("pre-tool-use", { session_id: "A", tool_name: "Bash", tool_input: { command }, tool_use_id: `t${++n}` }).json;
+    expect(bash("trace approve PR1")?.permissionDecision).toBe("deny");
+    expect(bash("node /x/dist/cli/main.js approve PR2 --nodes R1")?.permissionDecision).toBe("deny");
+    expect(bash("sqlite3 .trace/graph.db 'update nodes set status=\"approved\"'")?.permissionDecision).toBe("deny");
+    expect(bash("echo hi > .trace/x")?.permissionDecision).toBe("deny");
+    expect(bash("echo '{\"op\":\"export\"}' | node dist/cli/bridge.js")?.permissionDecision).toBe("deny");
+    expect(bash("npm test")).toBeUndefined();
+    expect(bash("trace proposals")).toBeUndefined();
+    expect(bash("cat .tracerc")).toBeUndefined();
+  });
+});
+
+describe("PostToolUse capture", () => {
+  it("records a real unified diff attributed to the active node", () => {
+    repo.activate("A", "R1");
+    const { post } = tool("A", "Edit", "src/a.ts", () => write("src/a.ts", "export const a = 2;\n"));
+    const [c] = repo.listChanges();
+    expect(c).toMatchObject({ node_id: "R1", attribution: "active", tool: "Edit", file: "src/a.ts", operation: "modify" });
+    expect(c!.patch).toContain("-export const a = 1;");
+    expect(c!.patch).toContain("+export const a = 2;");
+    expect(c!.patch).not.toMatch(/^=+$/m);
+    expect(c!.before_hash).not.toBe(c!.after_hash);
+    expect(post?.json?.additionalContext).toMatch(/C1.*recorded on R1/);
+    expect(readdirSync(join(dir, ".trace", "snapshots"))).toEqual([]); // snapshot consumed
+  });
+
+  it("records Write of a new file as a create", () => {
+    repo.activate("A", "R2");
+    tool("A", "Write", "src/new.ts", () => write("src/new.ts", "hello\n"));
+    expect(repo.listChanges()[0]).toMatchObject({ operation: "create", file: "src/new.ts", node_id: "R2" });
+    expect(repo.listChanges()[0]!.patch).toContain("+hello");
+  });
+
+  it("is idempotent per tool_use_id and ignores no-op edits", () => {
+    repo.activate("A", "R1");
+    tool("A", "Edit", "src/a.ts", () => undefined); // content unchanged
+    expect(repo.listChanges()).toHaveLength(0);
+  });
+
+  it("ignores failed tool calls", () => {
+    repo.activate("A", "R1");
+    const id = "toolu_fail";
+    const base = { session_id: "A", tool_name: "Edit", tool_use_id: id, tool_input: { file_path: join(dir, "src/a.ts") } };
+    fire("pre-tool-use", base);
+    fire("post-tool-use", { ...base, tool_response: "Error: old_string not found" });
+    expect(repo.listChanges()).toHaveLength(0);
+  });
+
+  it("falls back to the tool input when no snapshot exists", () => {
+    repo.activate("A", "R1");
+    write("src/a.ts", "export const a = 2;\n");
+    fire("post-tool-use", {
+      session_id: "A", tool_name: "Edit", tool_use_id: "late",
+      tool_input: { file_path: join(dir, "src/a.ts"), old_string: "a = 1", new_string: "a = 2" },
+      tool_response: {},
+    });
+    const c = repo.listChanges()[0]!;
+    expect(c.patch).toContain("-a = 1");
+    expect(c.patch).toContain("+a = 2");
+  });
+
+  it("tells the model when a change has no node", () => {
+    // Gate normally prevents this; simulate a node dropped between Pre and Post.
+    repo.activate("A", "R1");
+    const id = "toolu_race";
+    const base = { session_id: "A", tool_name: "Write", tool_use_id: id, tool_input: { file_path: join(dir, "src/c.ts") } };
+    fire("pre-tool-use", base);
+    repo.endSession("A");
+    write("src/c.ts", "c");
+    const post = fire("post-tool-use", { ...base, tool_response: {} });
+    expect(post.json?.additionalContext).toMatch(/NOT linked/);
+    expect(repo.listChanges({ unattributed: true })).toHaveLength(1);
+  });
+
+  it("attributes concurrent sessions to their own nodes", () => {
+    repo.activate("A", "R1");
+    repo.activate("B", "R2");
+    tool("A", "Write", "src/x.ts", () => write("src/x.ts", "x"));
+    tool("B", "Write", "src/y.ts", () => write("src/y.ts", "y"));
+    expect(repo.listChanges().map((c) => [c.file, c.node_id, c.session_id])).toEqual([
+      ["src/x.ts", "R1", "A"],
+      ["src/y.ts", "R2", "B"],
+    ]);
+  });
+});
+
+describe("stored contents", () => {
+  const contents = (id: string) => repo.getChangeContents([id])[id]!;
+
+  it("keeps the whole file before and after an Edit", () => {
+    repo.activate("A", "R1");
+    tool("A", "Edit", "src/a.ts", () => write("src/a.ts", "export const a = 2;\nexport const b = 3;\n"));
+    const c = repo.listChanges()[0]!;
+    expect(c.has_content).toBe(true);
+    expect(contents(c.id)).toEqual({
+      before: { exists: true, text: "export const a = 1;\n", skipped: null },
+      after: { exists: true, text: "export const a = 2;\nexport const b = 3;\n", skipped: null },
+    });
+  });
+
+  it("marks created files as absent before", () => {
+    repo.activate("A", "R1");
+    tool("A", "Write", "src/new.ts", () => write("src/new.ts", "hi\n"));
+    const c = repo.listChanges()[0]!;
+    expect(contents(c.id).before).toEqual({ exists: false, text: null, skipped: null });
+    expect(contents(c.id).after.text).toBe("hi\n");
+  });
+
+  it("never stores secrets: neither text nor patch lines", () => {
+    repo.activate("A", "R1");
+    tool("A", "Write", ".env", () => write(".env", "API_KEY=supersecret\n"));
+    tool("A", "Write", "config/server.pem", () => write("config/server.pem", "-----BEGIN KEY-----\nabc\n"));
+    for (const c of repo.listChanges()) {
+      expect(c).toMatchObject({ has_content: false, content_skipped: "sensitive" });
+      expect(c.patch).not.toContain("supersecret");
+      expect(c.patch).not.toContain("BEGIN");
+      expect(JSON.stringify(contents(c.id))).not.toContain("supersecret");
+    }
+    expect(repo.listChanges()).toHaveLength(2); // still recorded, just not readable
+  });
+
+  it("allows template env files and skips binaries", () => {
+    repo.activate("A", "R1");
+    tool("A", "Write", ".env.example", () => write(".env.example", "API_KEY=\n"));
+    tool("A", "Write", "img.bin", () => writeFileSync(join(dir, "img.bin"), Buffer.from([0, 1, 2, 3])));
+    const [tpl, bin] = repo.listChanges();
+    expect(tpl).toMatchObject({ has_content: true });
+    expect(bin).toMatchObject({ has_content: false, content_skipped: "binary" });
+  });
+
+  it("reconciled shell edits get HEAD as the before side", () => {
+    fire("session-start", { session_id: "A" });
+    write("src/a.ts", "export const a = 'shell';\n");
+    write("src/gen.ts", "gen\n");
+    fire("stop", { session_id: "A" });
+    const byFile = Object.fromEntries(repo.listChanges().map((c) => [c.file, c]));
+    expect(contents(byFile["src/a.ts"]!.id).before.text).toBe("export const a = 1;\n");
+    expect(contents(byFile["src/a.ts"]!.id).after.text).toBe("export const a = 'shell';\n");
+    expect(contents(byFile["src/gen.ts"]!.id).before.exists).toBe(false);
+  });
+});
+
+describe("Stop reconciliation", () => {
+  const stop = (s = "A") => fire("stop", { session_id: s, stop_hook_active: false });
+
+  it("flags shell edits as unattributed Bash-reconciled changes, once", () => {
+    repo.activate("A", "R1");
+    fire("session-start", { session_id: "A" });
+    write("src/a.ts", "export const a = 99;\n"); // as if via sed
+    write("src/gen.ts", "// generated\n"); // untracked
+    stop();
+    const ch = repo.listChanges({ unattributed: true });
+    expect(ch.map((c) => [c.file, c.operation, c.tool]).sort()).toEqual([
+      ["src/a.ts", "modify", "Bash-reconciled"],
+      ["src/gen.ts", "create", "Bash-reconciled"],
+    ]);
+    expect(ch.find((c) => c.file === "src/a.ts")!.patch).toContain("+export const a = 99;");
+    stop(); // second Stop must not duplicate
+    expect(repo.listChanges()).toHaveLength(2);
+  });
+
+  it("does not report edits already captured via Edit/Write", () => {
+    repo.activate("A", "R1");
+    fire("session-start", { session_id: "A" });
+    tool("A", "Edit", "src/a.ts", () => write("src/a.ts", "export const a = 2;\n"));
+    stop();
+    expect(repo.listChanges()).toHaveLength(1);
+    expect(repo.listChanges()[0]!.tool).toBe("Edit");
+  });
+
+  it("does not blame the AI for work that was uncommitted before the session", () => {
+    write("src/a.ts", "export const a = 'mine';\n"); // user's WIP
+    fire("session-start", { session_id: "A" });
+    stop();
+    expect(repo.listChanges()).toHaveLength(0);
+  });
+
+  it("reports a shell edit made on top of an Edit-captured change", () => {
+    repo.activate("A", "R1");
+    fire("session-start", { session_id: "A" });
+    tool("A", "Edit", "src/a.ts", () => write("src/a.ts", "export const a = 2;\n"));
+    write("src/a.ts", "export const a = 3;\n");
+    stop();
+    expect(repo.listChanges({ unattributed: true }).map((c) => c.file)).toEqual(["src/a.ts"]);
+  });
+
+  it("records deletions", () => {
+    fire("session-start", { session_id: "A" });
+    rmSync(join(dir, "src/a.ts"));
+    stop();
+    expect(repo.listChanges()[0]).toMatchObject({ file: "src/a.ts", operation: "delete", node_id: null });
+  });
+
+  it("ignores .trace/ and is a no-op outside git", () => {
+    fire("session-start", { session_id: "A" });
+    expect(existsSync(join(dir, ".trace"))).toBe(true);
+    stop();
+    expect(repo.listChanges()).toHaveLength(0);
+    rmSync(join(dir, ".git"), { recursive: true });
+    write("src/q.ts", "q");
+    expect(stop().exitCode).toBe(0);
+    expect(repo.listChanges()).toHaveLength(0);
+  });
+});
+
+describe("SessionEnd", () => {
+  it("releases the active node but keeps the changes", () => {
+    repo.activate("A", "R1");
+    tool("A", "Write", "src/x.ts", () => write("src/x.ts", "x"));
+    fire("session-end", { session_id: "A" });
+    expect(repo.getActive("A")).toBeNull();
+    expect(repo.listChanges()).toHaveLength(1);
+    expect(repo.listSessions()[0]?.ended_at).not.toBeNull();
+  });
+});

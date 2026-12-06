@@ -1,0 +1,200 @@
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import { WORKABLE_STATUSES } from "../schema.js";
+import type { TraceRepo } from "../store/repo.js";
+import { captureBaseline, reconcile } from "./reconcile.js";
+import { describeChange, unifiedDiff } from "./diff.js";
+import { readState, saveSnapshot, takeSnapshot, toSide } from "./snapshot.js";
+
+export interface HookInput {
+  session_id: string;
+  cwd?: string;
+  hook_event_name?: string;
+  source?: string;
+  tool_name?: string;
+  tool_input?: Record<string, unknown>;
+  tool_response?: unknown;
+  tool_use_id?: string;
+  stop_hook_active?: boolean;
+  agent_id?: string;
+}
+
+export interface HookResult {
+  stdout?: string;
+  stderr?: string;
+  exitCode: number;
+}
+
+export interface HookCtx {
+  repo: TraceRepo;
+  projectDir: string;
+}
+
+const OK: HookResult = { exitCode: 0 };
+
+export const EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
+
+const deny = (reason: string): HookResult => ({
+  exitCode: 0,
+  stdout: JSON.stringify({
+    hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason },
+  }),
+});
+
+const context = (event: string, text: string): HookResult => ({
+  exitCode: 0,
+  stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } }),
+});
+
+function targetOf(ctx: HookCtx, input: HookInput): { abs: string; rel: string } | null {
+  const ti = input.tool_input ?? {};
+  const raw = (ti["file_path"] ?? ti["notebook_path"]) as unknown;
+  if (typeof raw !== "string" || !raw) return null;
+  const abs = isAbsolute(raw) ? raw : resolve(input.cwd ?? ctx.projectDir, raw);
+  const rel = relative(ctx.projectDir, abs);
+  return { abs, rel: rel.startsWith("..") || isAbsolute(rel) ? abs : rel.split(sep).join("/") };
+}
+
+const insideTraceDir = (ctx: HookCtx, abs: string) => {
+  const rel = relative(resolve(ctx.projectDir, ".trace"), abs);
+  return !rel.startsWith("..") && !isAbsolute(rel);
+};
+
+/** Commands through which the model could approve its own graph or tamper with the store. */
+export function bashViolation(command: string): string | null {
+  if (/\b(approve|reject)\s+PR\d+/i.test(command)) {
+    return "Approving or rejecting proposals is reserved for the user. Ask them to run `trace approve` in their own terminal.";
+  }
+  if (/cli[\\/]bridge(\.js)?\b/.test(command)) {
+    return "The desktop bridge is the user's approval channel; it is not available from the AI's shell.";
+  }
+  if (/(^|[^\w])\.trace(?![\w-])|graph\.db/.test(command)) {
+    return "The .trace/ store is managed by the trace tools and hooks. Use the trace MCP tools (graph_get, changes_list) instead of touching it from the shell.";
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------ events
+
+export function sessionStart(ctx: HookCtx, input: HookInput): HookResult {
+  const { repo } = ctx;
+  repo.touchSession(input.session_id, { cwd: input.cwd ?? null });
+  captureBaseline(ctx.projectDir, input.session_id);
+  const pending = repo.listProposals("pending").length;
+  const ready = repo.listNodes({ status: [...WORKABLE_STATUSES.filter((s) => s !== "done")] }).length;
+  return {
+    exitCode: 0,
+    stdout:
+      `trace session_id: ${input.session_id}\n` +
+      `This project traces code back to requirements (MCP server "trace"). Pass session_id="${input.session_id}" in your first trace tool call. ` +
+      `Edit/Write are blocked until a user-approved node is active (node_activate). ` +
+      `State: ${ready} approved/in-progress node(s), ${pending} proposal(s) awaiting the user's approval.\n`,
+  };
+}
+
+export function preToolUse(ctx: HookCtx, input: HookInput): HookResult {
+  const tool = input.tool_name ?? "";
+
+  if (tool === "Bash") {
+    const cmd = input.tool_input?.["command"];
+    const why = typeof cmd === "string" ? bashViolation(cmd) : null;
+    return why ? deny(why) : OK;
+  }
+  if (!EDIT_TOOLS.includes(tool)) return OK;
+
+  const target = targetOf(ctx, input);
+  if (target && insideTraceDir(ctx, target.abs)) {
+    return deny("The .trace/ directory is managed by the trace tools; do not edit it.");
+  }
+
+  ctx.repo.touchSession(input.session_id, { cwd: input.cwd ?? null });
+  const gate = ctx.repo.checkGate(input.session_id);
+  if (!gate.ok) return deny(gate.message);
+
+  if (target && input.tool_use_id) {
+    try {
+      saveSnapshot(ctx.projectDir, input.tool_use_id, target.abs);
+    } catch (e) {
+      // A missing snapshot only degrades the diff; never block work for it.
+      return { exitCode: 0, stderr: `trace: could not snapshot ${target.rel}: ${(e as Error).message}\n` };
+    }
+  }
+  return OK;
+}
+
+export function postToolUse(ctx: HookCtx, input: HookInput): HookResult {
+  const tool = input.tool_name ?? "";
+  if (!EDIT_TOOLS.includes(tool)) return OK;
+  const target = targetOf(ctx, input);
+  if (!target) return OK;
+  const id = input.tool_use_id ?? null;
+  const snap = id ? takeSnapshot(ctx.projectDir, id) : null;
+
+  // A failed tool call reports its error as a string and changed nothing.
+  if (typeof input.tool_response === "string") return OK;
+
+  const after = readState(target.abs);
+  let patch: string;
+  let before = snap;
+  if (snap) {
+    if (snap.hash === after.hash) return OK; // no-op edit
+    patch = describeChange(target.rel, snap, after);
+  } else {
+    // No snapshot (hook installed mid-session): rebuild what we can from the tool input.
+    const ti = input.tool_input ?? {};
+    const oldS = typeof ti["old_string"] === "string" ? ti["old_string"] : null;
+    const newS = typeof ti["new_string"] === "string" ? ti["new_string"] : null;
+    patch =
+      oldS !== null && newS !== null
+        ? unifiedDiff(target.rel, oldS, newS).replace(/^(--- ).*$/m, `$1a/${target.rel}`)
+        : unifiedDiff(target.rel, null, after.text);
+    before = null;
+  }
+
+  const change = ctx.repo.recordChange({
+    sessionId: input.session_id,
+    tool: tool === "Write" ? "Write" : "Edit",
+    file: target.rel,
+    operation: before && !before.existed ? "create" : tool === "Write" && !before ? "create" : "modify",
+    patch,
+    beforeHash: before?.hash ?? null,
+    afterHash: after.hash,
+    toolUseId: id,
+    // Only with a real snapshot: without one the "before" side is unknown and a guess would mislead.
+    contents: snap
+      ? { before: toSide(snap), after: toSide(after) }
+      : undefined,
+  });
+
+  const note =
+    change.attribution === "unattributed"
+      ? `trace: ${change.id} (${target.rel}) is NOT linked to any requirement node. Activate a node (node_activate) or propose one (graph_amend) and claim it with change_annotate.`
+      : `trace: ${change.id} (${target.rel}) recorded on ${change.node_id} (${change.attribution}).`;
+  return context("PostToolUse", note);
+}
+
+export function stop(ctx: HookCtx, input: HookInput): HookResult {
+  // Never block the turn from here; only record edits that bypassed Edit/Write.
+  try {
+    reconcile(ctx, input.session_id);
+  } catch (e) {
+    return { exitCode: 0, stderr: `trace: reconcile failed: ${(e as Error).message}\n` };
+  }
+  return OK;
+}
+
+export function sessionEnd(ctx: HookCtx, input: HookInput): HookResult {
+  ctx.repo.endSession(input.session_id);
+  return OK;
+}
+
+export type HookEvent = "session-start" | "pre-tool-use" | "post-tool-use" | "stop" | "session-end";
+
+export function handle(event: HookEvent, ctx: HookCtx, input: HookInput): HookResult {
+  switch (event) {
+    case "session-start": return sessionStart(ctx, input);
+    case "pre-tool-use": return preToolUse(ctx, input);
+    case "post-tool-use": return postToolUse(ctx, input);
+    case "stop": return stop(ctx, input);
+    case "session-end": return sessionEnd(ctx, input);
+  }
+}

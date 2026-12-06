@@ -1,0 +1,96 @@
+import { useState } from "react";
+import { parseDiff, countDiff } from "../lib/diff";
+import { ATTRIBUTION_LABEL } from "../lib/status";
+import type { GraphChange } from "../lib/types";
+import { cx, timeAgo } from "../lib/util";
+
+const LINE = {
+  add: "bg-emerald-50 text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-200",
+  del: "bg-rose-50 text-rose-900 dark:bg-rose-500/10 dark:text-rose-200",
+  ctx: "text-zinc-700 dark:text-zinc-300",
+  hunk: "bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300",
+  meta: "text-zinc-400 dark:text-zinc-500",
+  note: "italic text-zinc-500 dark:text-zinc-400",
+} as const;
+const SIGN = { add: "+", del: "−", ctx: " ", hunk: "", meta: "", note: "" } as const;
+
+export function DiffView({ patch }: { patch: string }) {
+  const lines = parseDiff(patch).filter((l) => l.kind !== "meta");
+  return (
+    <div className="overflow-x-auto rounded-md border border-zinc-200 bg-white font-mono text-xs leading-5 dark:border-zinc-800 dark:bg-zinc-950">
+      <table className="w-full border-collapse">
+        <tbody>
+          {lines.map((l, i) => (
+            <tr key={i} className={LINE[l.kind]}>
+              <td className="w-10 select-none px-2 text-right text-zinc-400 dark:text-zinc-600">{l.oldNo ?? ""}</td>
+              <td className="w-10 select-none px-2 text-right text-zinc-400 dark:text-zinc-600">{l.newNo ?? ""}</td>
+              <td className="w-4 select-none text-center">{SIGN[l.kind]}</td>
+              <td className="whitespace-pre pr-3">{l.text}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const OP = { create: "criado", modify: "modificado", delete: "removido" } as const;
+
+interface ChangeCardProps {
+  change: GraphChange;
+  defaultOpen?: boolean;
+  footer?: React.ReactNode;
+  /** Opens the whole-file viewer on this change. */
+  onOpenEditor?: (changeId: string) => void;
+}
+
+const NO_CONTENT = {
+  binary: "arquivo binário",
+  too_large: "arquivo grande demais",
+  sensitive: "arquivo sensível: conteúdo não guardado",
+} as const;
+
+export function ChangeCard({ change, defaultOpen = false, footer, onOpenEditor }: ChangeCardProps) {
+  const [open, setOpen] = useState(defaultOpen);
+  const { added, removed } = countDiff(change.patch);
+  const orphan = change.node_id === null;
+  return (
+    <article className={cx("rounded-lg border", orphan ? "border-rose-300 dark:border-rose-500/40" : "border-zinc-200 dark:border-zinc-800")}>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-start gap-2 px-3 py-2 text-left">
+        <span className="mt-0.5 text-zinc-400">{open ? "▾" : "▸"}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-mono text-xs font-medium" title={change.file}>{change.file}</span>
+          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+            <span className="font-mono">{change.id}</span>
+            <span>{OP[change.operation]}</span>
+            <span className="font-mono text-emerald-600 dark:text-emerald-400">+{added}</span>
+            <span className="font-mono text-rose-600 dark:text-rose-400">−{removed}</span>
+            <span>{ATTRIBUTION_LABEL[change.attribution]}</span>
+            {change.tool === "Bash-reconciled" && <span title="Detectada no fim do turno, fora de Edit/Write">via shell</span>}
+            <span>{timeAgo(change.ts)}</span>
+          </span>
+        </span>
+      </button>
+      {open && (
+        <div className="space-y-2 border-t border-zinc-200 p-2 dark:border-zinc-800">
+          <div className="flex items-start justify-between gap-2">
+            {change.rationale ? <p className="px-1 text-xs text-zinc-600 dark:text-zinc-300">“{change.rationale}”</p> : <span />}
+            {onOpenEditor && (
+              <button
+                type="button"
+                disabled={!change.has_content}
+                onClick={() => onOpenEditor(change.id)}
+                title={change.has_content ? "Abrir o arquivo completo no editor" : change.content_skipped ? NO_CONTENT[change.content_skipped] : "Conteúdo completo não guardado para esta mudança"}
+                className="shrink-0 rounded-md border border-zinc-300 px-2 py-0.5 text-xs font-medium hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+              >
+                Abrir no editor ↗
+              </button>
+            )}
+          </div>
+          <DiffView patch={change.patch} />
+          {footer}
+        </div>
+      )}
+    </article>
+  );
+}

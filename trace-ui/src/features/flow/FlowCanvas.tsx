@@ -1,0 +1,62 @@
+import { useEffect, useMemo } from "react";
+import { Background, Controls, MarkerType, MiniMap, Panel, ReactFlow, useReactFlow, type Edge, type Node } from "@xyflow/react";
+import { buildFlow, ORPHAN_ID, type GraphIndex } from "../../lib/graph";
+import { nodeTypes } from "./nodes";
+
+interface Props {
+  index: GraphIndex;
+  selectedId: string | null;
+  showInactive: boolean;
+  onSelect: (id: string | null) => void;
+  onToggleInactive: (v: boolean) => void;
+}
+
+export function FlowCanvas({ index, selectedId, showInactive, onSelect, onToggleInactive }: Props) {
+  const { nodes, edges } = useMemo(() => {
+    const flow = buildFlow(index, { showInactive, selectedId });
+    const rfNodes = flow.nodes.map((n) => ({ ...n, draggable: false, connectable: false })) as Node[];
+    const rfEdges: Edge[] = flow.edges.map((e) => ({
+      id: e.id,
+      source: e.source,
+      target: e.target,
+      animated: e.animated,
+      markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
+      style: e.dashed ? { strokeDasharray: "6 4" } : undefined,
+    }));
+    return { nodes: rfNodes, edges: rfEdges };
+  }, [index, showInactive, selectedId]);
+
+  // `fitView` on init can run before the flex layout settles; refit whenever the set of visible nodes changes.
+  const { fitView } = useReactFlow();
+  const shape = nodes.map((n) => n.id).join("|");
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => void fitView({ padding: "8%", maxZoom: 1 }));
+    return () => cancelAnimationFrame(raf);
+  }, [shape, fitView]);
+
+  return (
+    <ReactFlow
+      nodes={nodes}
+      edges={edges}
+      nodeTypes={nodeTypes}
+      fitView
+      fitViewOptions={{ padding: "8%", maxZoom: 1 }}
+      minZoom={0.2}
+      nodesConnectable={false}
+      nodesDraggable={false}
+      onNodeClick={(_, n) => onSelect(n.id)}
+      onPaneClick={() => onSelect(null)}
+      proOptions={{ hideAttribution: true }}
+    >
+      <Background gap={20} />
+      <Controls showInteractive={false} />
+      <MiniMap pannable zoomable nodeStrokeWidth={3} nodeColor={(n) => (n.id === ORPHAN_ID ? "#f43f5e" : "#a1a1aa")} />
+      <Panel position="top-left">
+        <label className="flex cursor-pointer items-center gap-2 rounded-md border border-zinc-200 bg-white/90 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90">
+          <input type="checkbox" checked={showInactive} onChange={(e) => onToggleInactive(e.target.checked)} />
+          Mostrar removidos e rejeitados
+        </label>
+      </Panel>
+    </ReactFlow>
+  );
+}

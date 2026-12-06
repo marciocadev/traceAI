@@ -1,0 +1,227 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import { TraceError, type TraceRepo } from "../store/repo.js";
+import { ModelSettableStatus, NodeStatus, ProposalInput, type GraphChange, type GraphNode } from "../schema.js";
+
+/** Used when the caller does not pass a session id (the MCP server cannot see Claude Code's). */
+export const DEFAULT_SESSION = "mcp-default";
+
+const json = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] });
+const fail = (message: string) => ({ isError: true as const, content: [{ type: "text" as const, text: message }] });
+
+/** Wraps a handler so domain errors become MCP tool errors the model can read and act on. */
+function guard<A>(fn: (args: A) => unknown) {
+  return (args: A) => {
+    try {
+      return json(fn(args));
+    } catch (e) {
+      if (e instanceof TraceError) return fail(`${e.code}: ${e.message}`);
+      throw e;
+    }
+  };
+}
+
+const sessionId = z
+  .string()
+  .min(1)
+  .optional()
+  .describe(
+    'Your Claude Code session id, announced at session start as "trace session_id: <id>". ' +
+      "Pass it on your first trace call; it is remembered for later calls. Hooks attribute edits per session.",
+  );
+
+const PROPOSAL_NOTE =
+  "The result is a PENDING proposal. Nothing takes effect until the user approves it outside this conversation " +
+  "(`trace approve <proposal_id>` or the UI). You cannot approve it. After proposing, stop and tell the user " +
+  "which proposal awaits approval; do not edit code yet.";
+
+function summarizeNode(n: GraphNode) {
+  return { id: n.id, title: n.title, status: n.status, kind: n.kind, depends_on: n.depends_on };
+}
+
+function summarizeChange(c: GraphChange, includePatch: boolean) {
+  const lines = c.patch.split("\n");
+  const { patch, ...rest } = c;
+  return {
+    ...rest,
+    added: lines.filter((l) => l.startsWith("+") && !l.startsWith("+++")).length,
+    removed: lines.filter((l) => l.startsWith("-") && !l.startsWith("---")).length,
+    ...(includePatch ? { patch } : {}),
+  };
+}
+
+export function registerTools(server: McpServer, repo: TraceRepo): void {
+  // One MCP process serves exactly one Claude Code session (and its subagents), so the first
+  // explicit session id is bound to the process and used when later calls omit it.
+  let bound: string | undefined;
+  const resolve = (explicit?: string): string => {
+    if (explicit) {
+      bound = explicit;
+      repo.touchSession(explicit);
+    }
+    return explicit ?? bound ?? DEFAULT_SESSION;
+  };
+
+  const proposalShape = ProposalInput.shape;
+
+  server.registerTool(
+    "graph_create",
+    {
+      title: "Propose requirement nodes from the user's prompt",
+      description:
+        "Decompose the user's request into a graph of requirement nodes BEFORE writing any code. " +
+        "Pass the user's prompt verbatim in prompt_text. Each node needs a short title; list dependencies in " +
+        "depends_on using another node's `ref` (same call) or an existing node id (e.g. R3). Use kind=implicit for " +
+        "things the request needs but does not say, and kind=constraint for non-functional limits. " +
+        "Optionally give prompt_span=[start,end] character offsets of the phrase that justifies the node. " +
+        PROPOSAL_NOTE,
+      inputSchema: {
+        prompt_text: proposalShape.prompt_text,
+        new_nodes: z.array(proposalShape.new_nodes.unwrap().element).min(1),
+        session_id: sessionId,
+      },
+    },
+    guard((a: { prompt_text: string; new_nodes: z.input<typeof proposalShape.new_nodes>; session_id?: string }) =>
+      repo.createProposal({ prompt_text: a.prompt_text, new_nodes: a.new_nodes, session_id: resolve(a.session_id) }),
+    ),
+  );
+
+  server.registerTool(
+    "graph_amend",
+    {
+      title: "Propose changes to the existing graph",
+      description:
+        "Use when a new user request changes what was agreed: edit an existing node (title, description, " +
+        "acceptance, depends_on), drop one (optionally superseded_by a replacement), and/or add new nodes. " +
+        "Also use it BEFORE editing when your work needs something outside the graph (add a kind=implicit node). " +
+        PROPOSAL_NOTE,
+      inputSchema: {
+        prompt_text: proposalShape.prompt_text.describe("The user's message that motivates the amendment, verbatim"),
+        new_nodes: proposalShape.new_nodes.optional(),
+        updates: proposalShape.updates.optional(),
+        drops: proposalShape.drops.optional(),
+        session_id: sessionId,
+      },
+    },
+    guard((a: Omit<z.input<typeof ProposalInput>, "session_id"> & { session_id?: string }) =>
+      repo.createProposal({ ...a, session_id: resolve(a.session_id) }),
+    ),
+  );
+
+  server.registerTool(
+    "node_activate",
+    {
+      title: "Set the requirement node you are working on",
+      description:
+        "Call before each group of edits. Every file change is attributed to the active node, and edits are " +
+        "blocked if no approved node is active. Only approved nodes can be activated.",
+      inputSchema: { node_id: z.string().min(1), session_id: sessionId },
+    },
+    guard((a: { node_id: string; session_id?: string }) => {
+      const session = resolve(a.session_id);
+      const node = summarizeNode(repo.activate(session, a.node_id));
+      return session === DEFAULT_SESSION
+        ? {
+            ...node,
+            warning:
+              "No session_id known: the activation was stored under a generic session and edit hooks will not see it. " +
+              'Call node_activate again with session_id from "trace session_id: <id>".',
+          }
+        : { ...node, session_id: session };
+    }),
+  );
+
+  server.registerTool(
+    "node_set_status",
+    {
+      title: "Mark progress on a node",
+      description:
+        "Set an approved node to `in_progress` or `done`. You cannot approve or reject nodes; that is the user's call.",
+      inputSchema: { node_id: z.string().min(1), status: ModelSettableStatus },
+    },
+    guard((a: { node_id: string; status: ModelSettableStatus }) => summarizeNode(repo.setStatus(a.node_id, a.status))),
+  );
+
+  server.registerTool(
+    "change_annotate",
+    {
+      title: "Claim a captured change for a node",
+      description:
+        "Edits are captured automatically by a hook. Use this to link a captured change (by id) to the node that " +
+        "justifies it and optionally say why. Changes left without a node are reported to the user as unrequested.",
+      inputSchema: { change_id: z.string().min(1), node_id: z.string().min(1), rationale: z.string().max(1000).optional() },
+    },
+    guard((a: { change_id: string; node_id: string; rationale?: string }) =>
+      summarizeChange(repo.annotateChange(a.change_id, a.node_id, a.rationale), false),
+    ),
+  );
+
+  server.registerTool(
+    "graph_get",
+    {
+      title: "Read the requirement graph",
+      description:
+        "Returns nodes (id, title, status, depends_on), pending proposals and the active node. " +
+        "With node_id, returns that node in full, its dependency closure and its changes.",
+      inputSchema: {
+        node_id: z.string().optional(),
+        status: z.array(NodeStatus).optional().describe("Only nodes with these statuses"),
+        session_id: sessionId,
+      },
+    },
+    guard((a: { node_id?: string; status?: NodeStatus[]; session_id?: string }) => {
+      const active = repo.getActive(resolve(a.session_id));
+      if (a.node_id) {
+        const node = repo.getNode(a.node_id);
+        if (!node) throw new TraceError("not_found", `Node ${a.node_id} does not exist`);
+        const closure = new Map<string, GraphNode>();
+        const walk = (n: GraphNode) => {
+          for (const d of n.depends_on) {
+            if (closure.has(d)) continue;
+            const dn = repo.getNode(d);
+            if (dn) { closure.set(d, dn); walk(dn); }
+          }
+        };
+        walk(node);
+        return {
+          node,
+          dependencies: [...closure.values()].map(summarizeNode),
+          changes: repo.listChanges({ nodeId: node.id }).map((c) => summarizeChange(c, false)),
+        };
+      }
+      return {
+        active_node: active ? summarizeNode(active) : null,
+        pending_proposals: repo.listProposals("pending"),
+        nodes: repo.listNodes(a.status ? { status: a.status } : {}).map(summarizeNode),
+      };
+    }),
+  );
+
+  server.registerTool(
+    "changes_list",
+    {
+      title: "List captured code changes",
+      description:
+        "Lists changes recorded by the hook. unattributed=true shows edits not justified by any node. " +
+        "Patches are omitted unless include_patch is true.",
+      inputSchema: {
+        node_id: z.string().optional(),
+        unattributed: z.boolean().optional(),
+        file: z.string().optional(),
+        include_patch: z.boolean().optional(),
+      },
+    },
+    guard((a: { node_id?: string; unattributed?: boolean; file?: string; include_patch?: boolean }) =>
+      repo
+        .listChanges({ nodeId: a.node_id, unattributed: a.unattributed, file: a.file })
+        .map((c) => summarizeChange(c, a.include_patch ?? false)),
+    ),
+  );
+
+  server.registerResource(
+    "graph",
+    "graph://current",
+    { title: "Requirement graph (full export)", mimeType: "application/json" },
+    (uri) => ({ contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(repo.exportGraph(), null, 2) }] }),
+  );
+}

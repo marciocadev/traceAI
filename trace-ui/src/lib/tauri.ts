@@ -1,0 +1,79 @@
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
+import { z } from "zod";
+import { demoContents, demoGraph } from "./demo";
+import { ChangeContent, ExportedGraph } from "./types";
+
+export class BridgeError extends Error {
+  constructor(
+    public readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "BridgeError";
+  }
+}
+
+const BridgeResponse = z.union([
+  z.object({ ok: z.literal(true), data: ExportedGraph }),
+  z.object({ ok: z.literal(false), error: z.object({ code: z.string(), message: z.string() }) }),
+]);
+
+const ContentResponse = z.union([
+  z.object({ ok: z.literal(true), contents: z.record(z.string(), ChangeContent) }),
+  z.object({ ok: z.literal(false), error: z.object({ code: z.string(), message: z.string() }) }),
+]);
+
+type Request =
+  | { op: "export" }
+  | { op: "approve" | "reject"; args: { proposalId: string; nodeIds?: string[] } }
+  | { op: "assign_change"; args: { changeId: string; nodeId: string; rationale?: string } };
+
+async function call(request: Request): Promise<ExportedGraph> {
+  if (!isTauri()) {
+    if (request.op === "export") return demoGraph;
+    throw new BridgeError("demo", "Modo demonstração: abra o app desktop para aprovar, rejeitar ou atribuir.");
+  }
+  const res = BridgeResponse.parse(await invoke<unknown>("bridge", { request }));
+  if (!res.ok) throw new BridgeError(res.error.code, res.error.message);
+  return res.data;
+}
+
+/** Whole-file before/after text, fetched on demand because it is heavy. */
+async function callContents(changeIds: string[]): Promise<Record<string, ChangeContent>> {
+  if (!isTauri()) return Object.fromEntries(changeIds.flatMap((id) => (demoContents[id] ? [[id, demoContents[id]]] : [])));
+  const res = ContentResponse.parse(await invoke<unknown>("bridge", { request: { op: "change_content", args: { changeIds } } }));
+  if (!res.ok) throw new BridgeError(res.error.code, res.error.message);
+  return res.contents;
+}
+
+export const LAST_PROJECT_KEY = "trace.project";
+
+export const api = {
+  isDemo: () => !isTauri(),
+
+  /** Folder picker (desktop only). */
+  async pickProject(): Promise<string | null> {
+    const dir = await open({ directory: true, multiple: false, title: "Escolha o projeto (pasta com .trace/)" });
+    return typeof dir === "string" ? dir : null;
+  },
+
+  async setProject(dir: string): Promise<string> {
+    const resolved = await invoke<string>("set_project", { dir });
+    localStorage.setItem(LAST_PROJECT_KEY, resolved);
+    return resolved;
+  },
+
+  exportGraph: () => call({ op: "export" }),
+  approve: (proposalId: string, nodeIds?: string[]) => call({ op: "approve", args: { proposalId, nodeIds } }),
+  reject: (proposalId: string, nodeIds?: string[]) => call({ op: "reject", args: { proposalId, nodeIds } }),
+  changeContents: callContents,
+  assignChange: (changeId: string, nodeId: string) => call({ op: "assign_change", args: { changeId, nodeId } }),
+
+  /** Fires when the database changes on disk (the Rust side polls the SQLite files). */
+  async onChanged(cb: () => void): Promise<UnlistenFn> {
+    if (!isTauri()) return () => undefined;
+    return listen("trace-changed", cb);
+  },
+};

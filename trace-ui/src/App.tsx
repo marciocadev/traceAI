@@ -1,0 +1,187 @@
+import { lazy, Suspense, useCallback, useMemo, useState } from "react";
+import { ReactFlowProvider } from "@xyflow/react";
+import { NodeDetail } from "./components/NodeDetail";
+import { OrphanDetail } from "./components/OrphanDetail";
+import { ProposalsPanel } from "./components/ProposalsPanel";
+import { SessionsPanel } from "./components/SessionsPanel";
+import { Button, Empty, ErrorNote } from "./components/ui";
+import { FlowCanvas } from "./features/flow/FlowCanvas";
+import { useProject } from "./hooks/useProject";
+import { useTraceGraph } from "./hooks/useTraceGraph";
+import { indexGraph, ORPHAN_ID, summarize } from "./lib/graph";
+import { demoGraph } from "./lib/demo";
+import { api } from "./lib/tauri";
+import type { ExportedGraph, GraphChange } from "./lib/types";
+import { basename, cx, errorMessage } from "./lib/util";
+
+type Tab = "detail" | "proposals" | "sessions";
+
+// Monaco is heavy: load it only when someone opens the code viewer.
+const CodeViewer = lazy(() => import("./features/viewer/CodeViewer"));
+
+interface ViewerState {
+  title: string;
+  changes: GraphChange[];
+  initialChangeId: string;
+}
+
+export function App() {
+  const { project, error: projectError, loading, pick } = useProject();
+  const { graph, error, adopt } = useTraceGraph(project !== null);
+  const index = useMemo(() => (graph ? indexGraph(graph) : null), [graph]);
+
+  // Demo mode only: ?select=R2&tab=proposals deep-links a view (handy for screenshots).
+  const demoParams = api.isDemo() ? new URLSearchParams(window.location.search) : null;
+  const [selectedId, setSelectedId] = useState<string | null>(demoParams?.get("select") ?? null);
+  const [tab, setTab] = useState<Tab>((demoParams?.get("tab") as Tab | null) ?? "detail");
+  const [showInactive, setShowInactive] = useState(false);
+  const [viewer, setViewer] = useState<ViewerState | null>(() => {
+    const id = demoParams?.get("viewer"); // demo mode only: ?viewer=C3 opens the code viewer on that change
+    const change = id ? demoGraph.changes.find((c) => c.id === id) : undefined;
+    return change
+      ? { title: change.node_id ?? "Mudanças sem requisito", initialChangeId: change.id, changes: demoGraph.changes.filter((c) => c.node_id === change.node_id) }
+      : null;
+  });
+  const openViewer = useCallback(
+    (changes: GraphChange[], initialChangeId: string, title: string) => setViewer({ changes, initialChangeId, title }),
+    [],
+  );
+  const closeViewer = useCallback(() => setViewer(null), []);
+
+  const select = useCallback((id: string | null) => {
+    setSelectedId(id);
+    if (id) setTab("detail");
+  }, []);
+
+  /** Runs a mutation; returns an error message for the caller to display, or null on success. */
+  const run = useCallback(
+    async (fn: () => Promise<ExportedGraph>): Promise<string | null> => {
+      try {
+        adopt(await fn());
+        return null;
+      } catch (e) {
+        return errorMessage(e);
+      }
+    },
+    [adopt],
+  );
+
+  if (loading) return <Shell><p className="m-auto text-sm text-zinc-500">Carregando…</p></Shell>;
+
+  if (!project || !index) {
+    return (
+      <Shell>
+        <div className="m-auto max-w-md space-y-4 p-6 text-center">
+          <h1 className="text-2xl font-semibold">Trace</h1>
+          <p className="text-sm text-zinc-600 dark:text-zinc-300">
+            Veja o que você pediu, o que a IA gerou para cada pedido e o que ela fez sem você pedir.
+          </p>
+          {(projectError || error) && <ErrorNote>{projectError ?? error}</ErrorNote>}
+          {project && !index && !error && <p className="text-sm text-zinc-500">Lendo o grafo…</p>}
+          <Button tone="approve" onClick={pick}>Abrir projeto…</Button>
+          <p className="text-xs text-zinc-500">
+            A pasta precisa ter <code className="font-mono">.trace/graph.db</code>: rode <code className="font-mono">trace init</code> no projeto e inicie uma sessão do Claude Code.
+          </p>
+        </div>
+      </Shell>
+    );
+  }
+
+  const counts = summarize(index);
+  const pending = index.pendingProposals.length;
+  const selectedNode = selectedId && selectedId !== ORPHAN_ID ? index.nodeById.get(selectedId) : undefined;
+  const effectiveSelected = selectedId === ORPHAN_ID || selectedNode ? selectedId : null;
+
+  return (
+    <Shell>
+      <header className="flex h-12 shrink-0 items-center gap-4 border-b border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-900">
+        <h1 className="text-sm font-bold tracking-wide">Trace</h1>
+        <span className="truncate text-sm text-zinc-600 dark:text-zinc-300" title={project}>{basename(project)}</span>
+        {api.isDemo() && <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800 dark:bg-amber-400/15 dark:text-amber-300">demonstração · somente leitura</span>}
+        <div className="ml-auto flex items-center gap-3 text-xs text-zinc-600 dark:text-zinc-300">
+          <span>{counts.total} requisitos</span>
+          <span>{counts.inProgress} em andamento</span>
+          <span>{counts.done} concluídos</span>
+          <button
+            type="button"
+            onClick={() => select(ORPHAN_ID)}
+            className={cx("rounded-full px-2 py-0.5 font-medium", counts.orphans ? "bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300")}
+          >
+            {counts.orphans ? `⚠ ${counts.orphans} sem requisito` : "✓ nada sem requisito"}
+          </button>
+          {!api.isDemo() && <Button onClick={pick} className="py-1 text-xs">Trocar projeto…</Button>}
+        </div>
+      </header>
+
+      {error && <ErrorNote>{error}</ErrorNote>}
+
+      <div className="flex min-h-0 flex-1">
+        <main className="min-w-0 flex-1">
+          <ReactFlowProvider>
+            <FlowCanvas index={index} selectedId={effectiveSelected} showInactive={showInactive} onSelect={select} onToggleInactive={setShowInactive} />
+          </ReactFlowProvider>
+        </main>
+
+        <aside className="flex w-[460px] shrink-0 flex-col border-l border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+          <nav className="flex border-b border-zinc-200 text-sm dark:border-zinc-800" role="tablist">
+            {([
+              ["detail", "Detalhe"],
+              ["proposals", "Propostas"],
+              ["sessions", "Sessões"],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={tab === id}
+                onClick={() => setTab(id)}
+                className={cx(
+                  "flex-1 border-b-2 px-3 py-2.5 font-medium",
+                  tab === id ? "border-indigo-500 text-indigo-600 dark:text-indigo-300" : "border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-100",
+                )}
+              >
+                {label}
+                {id === "proposals" && pending > 0 && <span className="ml-1.5 rounded-full bg-amber-500 px-1.5 text-[11px] font-semibold text-white">{pending}</span>}
+              </button>
+            ))}
+          </nav>
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
+            {tab === "detail" &&
+              (effectiveSelected === ORPHAN_ID ? (
+                <OrphanDetail index={index} onAssign={(c, n) => run(() => api.assignChange(c, n))} onOpenViewer={openViewer} />
+              ) : selectedNode ? (
+                <NodeDetail node={selectedNode} index={index} onSelect={select} onGoProposals={() => setTab("proposals")} onOpenViewer={openViewer} />
+              ) : (
+                <Empty>Clique num requisito do grafo para ver o que ele pediu e o diff que gerou.</Empty>
+              ))}
+            {tab === "proposals" && (
+              <ProposalsPanel
+                index={index}
+                onSelect={select}
+                onApprove={(id, nodes) => run(() => api.approve(id, nodes))}
+                onReject={(id, nodes) => run(() => api.reject(id, nodes))}
+              />
+            )}
+            {tab === "sessions" && <SessionsPanel index={index} onSelect={select} />}
+          </div>
+        </aside>
+      </div>
+
+      {viewer && (
+        <Suspense fallback={<div className="fixed inset-0 z-50 grid place-items-center bg-white/80 text-sm dark:bg-zinc-950/80">Carregando editor…</div>}>
+          <CodeViewer
+            title={viewer.title}
+            changes={viewer.changes}
+            allChanges={index.graph.changes}
+            initialChangeId={viewer.initialChangeId}
+            loadContents={api.changeContents}
+            onClose={closeViewer}
+          />
+        </Suspense>
+      )}
+    </Shell>
+  );
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+  return <div className="flex h-full flex-col">{children}</div>;
+}

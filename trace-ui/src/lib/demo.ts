@@ -1,0 +1,120 @@
+import type { ChangeContent, ExportedGraph, GraphChange, GraphNode } from "./types";
+
+// Sample data so the UI can be developed in a plain browser (`npm run dev`), without Tauri.
+const T = (m: number) => new Date(Date.UTC(2026, 11, 6, 10, m)).toISOString();
+const node = (id: string, title: string, status: GraphNode["status"], depends_on: string[], extra: Partial<GraphNode> = {}): GraphNode => ({
+  id, title, description: "", kind: "explicit", status, depends_on, acceptance: [], prompt_id: "P1", proposal_id: "PR1",
+  prompt_span: null, superseded_by: null, created_at: T(0), updated_at: T(5), ...extra,
+});
+const change = (id: string, node_id: string | null, file: string, patch: string, extra: Partial<GraphChange> = {}): GraphChange => ({
+  id, node_id, attribution: node_id ? "active" : "unattributed", session_id: "sess-demo-1", tool: "Edit", file, operation: "modify",
+  patch, before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: T(10), has_content: false, content_skipped: null, ...extra,
+});
+
+const spanOf = (text: string, phrase: string): [number, number] => {
+  const i = text.indexOf(phrase);
+  return [i, i + phrase.length];
+};
+const PROMPT = "Crie login com JWT: endpoint POST /login que retorna token, com senha em bcrypt. Depois adicione refresh token.";
+
+const PROMPT2 = "Também aceite login via OAuth do GitHub, e troque o refresh token por cookie httpOnly.";
+
+export const demoGraph: ExportedGraph = {
+  schema_version: 1,
+  project_id: "demo",
+  exported_at: T(30),
+  prompts: [
+    { id: "P1", text: PROMPT, session_id: "sess-demo-1", created_at: T(0) },
+    { id: "P2", text: PROMPT2, session_id: "sess-demo-1", created_at: T(20) },
+  ],
+  proposals: [
+    { id: "PR1", prompt_id: "P1", status: "approved", created_at: T(0), decided_at: T(2) },
+    { id: "PR2", prompt_id: "P2", status: "pending", created_at: T(20), decided_at: null },
+  ],
+  nodes: [
+    node("R1", "Modelo de usuário com senha em bcrypt", "done", [], { acceptance: ["senha nunca é guardada em texto", "email único"], prompt_span: spanOf(PROMPT, "senha em bcrypt") }),
+    node("R2", "Endpoint POST /login retorna JWT", "in_progress", ["R1"], { description: "Valida credenciais e devolve um token assinado.", acceptance: ["401 com senha errada", "token expira em 15 min"], prompt_span: spanOf(PROMPT, "endpoint POST /login que retorna token") }),
+    node("R3", "Refresh token", "approved", ["R2"], { prompt_span: spanOf(PROMPT, "adicione refresh token") }),
+    node("R4", "Tipos compartilhados de auth", "done", [], { kind: "implicit", description: "Necessário para tipar o payload do JWT." }),
+    node("R5", "Login via OAuth do GitHub", "proposed", ["R2"], { prompt_id: "P2", proposal_id: "PR2", prompt_span: spanOf(PROMPT2, "login via OAuth do GitHub") }),
+    node("R6", "Refresh token em cookie httpOnly", "proposed", ["R3"], { prompt_id: "P2", proposal_id: "PR2", prompt_span: spanOf(PROMPT2, "troque o refresh token por cookie httpOnly") }),
+    node("R7", "Limite de tentativas", "rejected", ["R2"], { kind: "constraint" }),
+  ],
+  revisions: [
+    { id: "V1", node_id: "R3", proposal_id: "PR2", action: "update", title: "Refresh token rotativo", description: null, depends_on: null, acceptance: ["invalida o token anterior a cada uso"], reason: null, superseded_by: null, state: "pending", created_at: T(20) },
+  ],
+  changes: [
+    change("C1", "R1", "src/auth/user.ts", "--- a/src/auth/user.ts\n+++ b/src/auth/user.ts\n@@ -1,4 +1,9 @@\n export interface User {\n   id: string;\n-  password: string;\n+  email: string;\n+  passwordHash: string;\n }\n+\n+export async function hash(pw: string) {\n+  return bcrypt.hash(pw, 12);\n+}\n", { tool: "Edit", operation: "modify", attribution: "declared", rationale: "Hash em vez de texto puro", has_content: true }),
+    change("C2", "R4", "src/auth/types.ts", "--- /dev/null\n+++ b/src/auth/types.ts\n@@ -0,0 +1,3 @@\n+export type JwtPayload = {\n+  sub: string;\n+};\n", { tool: "Write", operation: "create" }),
+    change("C3", "R2", "src/routes/login.ts", "--- a/src/routes/login.ts\n+++ b/src/routes/login.ts\n@@ -8,6 +8,12 @@ router.post(\"/login\", async (req, res) => {\n   const user = await users.find(req.body.email);\n-  res.json({ ok: true });\n+  if (!user || !(await verify(req.body.password, user.passwordHash))) {\n+    return res.status(401).json({ error: \"invalid\" });\n+  }\n+  const token = sign({ sub: user.id }, SECRET, { expiresIn: \"15m\" });\n+  res.json({ token });\n });\n", { has_content: true }),
+    change("C6", "R2", "src/routes/login.ts", "--- a/src/routes/login.ts\n+++ b/src/routes/login.ts\n@@ -1,3 +1,4 @@\n import { Router } from \"express\";\n+import { rateLimit } from \"../middleware/rate-limit\";\n import { sign, verify } from \"../auth/jwt\";\n import { users } from \"../db/users\";\n", { has_content: true, ts: T(12) }),
+    change("C4", null, "package-lock.json", "(large file; content not diffed)\n--- a/package-lock.json\n+++ b/package-lock.json\n", { tool: "Bash-reconciled", rationale: "Detected at turn end: changed outside Edit/Write (e.g. via the shell). Diff is relative to git HEAD." }),
+    change("C5", null, "src/utils/logger.ts", "--- /dev/null\n+++ b/src/utils/logger.ts\n@@ -0,0 +1,2 @@\n+export const log = console.log;\n+// added without being asked\n", { tool: "Write", operation: "create", ts: T(25), has_content: true }),
+  ],
+  sessions: [
+    { id: "sess-demo-1", cwd: "/demo", started_at: T(0), last_seen_at: T(29), ended_at: null, active_node: "R2" },
+    { id: "sess-demo-0", cwd: "/demo", started_at: T(-60), last_seen_at: T(-30), ended_at: T(-30), active_node: null },
+  ],
+  active_nodes: { "sess-demo-1": "R2" },
+};
+
+const text = (t: string | null): ChangeContent["before"] => ({ exists: t !== null, text: t, skipped: null });
+
+const USER_BEFORE = `export interface User {
+  id: string;
+  password: string;
+}
+`;
+const USER_AFTER = `export interface User {
+  id: string;
+  email: string;
+  passwordHash: string;
+}
+
+export async function hash(pw: string) {
+  return bcrypt.hash(pw, 12);
+}
+`;
+const LOGIN_HEAD = `import { Router } from "express";
+import { sign, verify } from "../auth/jwt";
+import { users } from "../db/users";
+
+const SECRET = process.env.JWT_SECRET!;
+export const router = Router();
+
+router.get("/health", (_req, res) => {
+  res.json({ ok: true });
+});
+
+router.post("/register", async (req, res) => {
+  const created = await users.create(req.body);
+  res.status(201).json({ id: created.id });
+});
+
+router.post("/login", async (req, res) => {
+  const user = await users.find(req.body.email);
+`;
+const LOGIN_TAIL = `});
+
+router.post("/logout", (_req, res) => {
+  res.status(204).end();
+});
+`;
+const LOGIN_V0 = LOGIN_HEAD + `  res.json({ ok: true });\n` + LOGIN_TAIL;
+const LOGIN_V1 =
+  LOGIN_HEAD +
+  `  if (!user || !(await verify(req.body.password, user.passwordHash))) {
+    return res.status(401).json({ error: "invalid" });
+  }
+  const token = sign({ sub: user.id }, SECRET, { expiresIn: "15m" });
+  res.json({ token });
+` +
+  LOGIN_TAIL;
+const LOGIN_V2 = LOGIN_V1.replace('import { sign, verify }', 'import { rateLimit } from "../middleware/rate-limit";\nimport { sign, verify }');
+
+export const demoContents: Record<string, ChangeContent> = {
+  C1: { before: text(USER_BEFORE), after: text(USER_AFTER) },
+  C3: { before: text(LOGIN_V0), after: text(LOGIN_V1) },
+  C6: { before: text(LOGIN_V1), after: text(LOGIN_V2) },
+  C5: { before: text(null), after: text("export const log = console.log;\n// added without being asked\n") },
+};

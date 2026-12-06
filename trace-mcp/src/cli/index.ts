@@ -1,0 +1,206 @@
+import { parseArgs } from "node:util";
+import { writeFileSync } from "node:fs";
+import { NodeStatus } from "../schema.js";
+import { TraceError, type TraceRepo } from "../store/repo.js";
+
+export interface CliIo {
+  out: (s: string) => void;
+  err: (s: string) => void;
+  /** True when a human is at a terminal. Approving/rejecting requires it. */
+  isTTY: boolean;
+}
+
+const HELP = `trace - requirement graph for AI-generated code
+
+Usage: trace [--project <dir>] [--json] <command>
+
+  init                               Wire a project: hooks, MCP server, CLAUDE.md rules, .gitignore
+
+  proposals [--all]                  List proposals awaiting approval (--all: every proposal)
+  show <PRn>                         Prompt, nodes and amendments of a proposal
+  approve <PRn> [--nodes R1,R2]      Approve a proposal, or only some nodes      (human, TTY only)
+  reject  <PRn> [--nodes R1,R2]      Reject a proposal, or only some nodes       (human, TTY only)
+  nodes [--status <s>[,<s>]]         List requirement nodes
+  changes [--node Rn] [--unattributed] [--patch]
+                                     List captured code changes
+  sessions                           Sessions and the node each one is working on
+  export [--out <file>]              Full graph as JSON (stdout if no --out)
+`;
+
+class UsageError extends Error {}
+
+const pad = (s: string, n: number) => (s.length >= n ? s : s + " ".repeat(n - s.length));
+
+export function runCommand(argv: string[], repo: TraceRepo, io: CliIo): number {
+  try {
+    return dispatch(argv, repo, io);
+  } catch (e) {
+    if (e instanceof TraceError) {
+      io.err(`error (${e.code}): ${e.message}\n`);
+      return 1;
+    }
+    if (e instanceof UsageError || (e instanceof TypeError && "code" in e)) {
+      io.err(`${(e as Error).message}\n\n${HELP}`);
+      return 2;
+    }
+    throw e;
+  }
+}
+
+function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      json: { type: "boolean" },
+      all: { type: "boolean" },
+      nodes: { type: "string" },
+      node: { type: "string" },
+      status: { type: "string" },
+      unattributed: { type: "boolean" },
+      patch: { type: "boolean" },
+      out: { type: "string" },
+      help: { type: "boolean", short: "h" },
+    },
+  });
+  const [cmd, ...rest] = positionals;
+  const emit = (data: unknown, human: () => string) => io.out(values.json ? JSON.stringify(data, null, 2) + "\n" : human());
+  const needId = (): string => {
+    if (!rest[0]) throw new UsageError(`'${cmd}' needs a proposal id (e.g. PR1)`);
+    return rest[0];
+  };
+  const nodeIds = values.nodes ? values.nodes.split(",").map((s) => s.trim()).filter(Boolean) : undefined;
+
+  if (!cmd || values.help || cmd === "help") {
+    io.out(HELP);
+    return 0;
+  }
+
+  switch (cmd) {
+    case "proposals": {
+      const list = repo.listProposals(values.all ? undefined : "pending");
+      emit(list, () =>
+        list.length
+          ? list
+              .map((p) => {
+                const d = repo.getProposalDetail(p.id);
+                const txt = d.prompt.text.replace(/\s+/g, " ").slice(0, 70);
+                return `${pad(p.id, 5)} ${pad(p.status, 9)} ${d.new_nodes.length} node(s), ${d.revisions.length} amendment(s)  "${txt}"`;
+              })
+              .join("\n") + "\n"
+          : "No pending proposals.\n",
+      );
+      return 0;
+    }
+
+    case "show": {
+      const d = repo.getProposalDetail(needId());
+      emit(d, () => {
+        const L: string[] = [];
+        L.push(`${d.proposal.id} [${d.proposal.status}]  prompt ${d.prompt.id}  session ${d.prompt.session_id}`);
+        L.push(`> ${d.prompt.text.replace(/\n/g, "\n> ")}`, "");
+        if (d.new_nodes.length) L.push("New nodes:");
+        for (const n of d.new_nodes) {
+          L.push(`  ${n.id} [${n.status}] (${n.kind}) ${n.title}${n.depends_on.length ? `  <- ${n.depends_on.join(", ")}` : ""}`);
+          if (n.description) L.push(`      ${n.description}`);
+          for (const a of n.acceptance) L.push(`      ✓ ${a}`);
+        }
+        if (d.revisions.length) L.push("", "Amendments:");
+        for (const r of d.revisions) {
+          const cur = r.current;
+          if (r.action === "drop") {
+            L.push(`  ${r.node_id} [${r.state}] DROP "${cur?.title}"${r.superseded_by ? ` (superseded by ${r.superseded_by})` : ""}${r.reason ? ` - ${r.reason}` : ""}`);
+          } else {
+            L.push(`  ${r.node_id} [${r.state}] UPDATE "${cur?.title}"`);
+            if (r.title !== null) L.push(`      title: ${cur?.title} -> ${r.title}`);
+            if (r.description !== null) L.push(`      description: ${cur?.description || "(empty)"} -> ${r.description}`);
+            if (r.acceptance) L.push(`      acceptance: ${JSON.stringify(r.acceptance)}`);
+            if (r.depends_on) L.push(`      depends_on: [${cur?.depends_on.join(", ")}] -> [${r.depends_on.join(", ")}]`);
+          }
+        }
+        return L.join("\n") + "\n";
+      });
+      return 0;
+    }
+
+    case "approve":
+    case "reject": {
+      const id = needId();
+      if (!io.isTTY) {
+        io.err(
+          `Refusing to ${cmd} without a terminal. Approval is the human gate: run this yourself in a separate ` +
+            `terminal (or use the UI), not from the AI's shell.\n`,
+        );
+        return 3;
+      }
+      if (cmd === "approve") repo.approveProposal(id, { nodeIds });
+      else repo.rejectProposal(id, { nodeIds });
+      const d = repo.getProposalDetail(id);
+      emit(d, () =>
+        `${id} is now ${d.proposal.status}.\n` +
+        d.new_nodes.map((n) => `  ${n.id} ${n.status}  ${n.title}`).join("\n") +
+        (d.new_nodes.length ? "\n" : ""),
+      );
+      return 0;
+    }
+
+    case "nodes": {
+      const status = values.status
+        ? values.status.split(",").map((s) => {
+            const r = NodeStatus.safeParse(s.trim());
+            if (!r.success) throw new UsageError(`unknown status '${s.trim()}' (one of: ${NodeStatus.options.join(", ")})`);
+            return r.data;
+          })
+        : undefined;
+      const list = repo.listNodes(status ? { status } : {});
+      emit(list, () =>
+        list.length
+          ? list
+              .map((n) => `${pad(n.id, 5)} ${pad(n.status, 12)} ${pad(n.kind, 10)} ${n.title}${n.depends_on.length ? `  <- ${n.depends_on.join(", ")}` : ""}`)
+              .join("\n") + "\n"
+          : "No nodes.\n",
+      );
+      return 0;
+    }
+
+    case "changes": {
+      const list = repo.listChanges({ nodeId: values.node, unattributed: values.unattributed });
+      emit(list, () =>
+        list.length
+          ? list
+              .map(
+                (c) =>
+                  `${pad(c.id, 5)} ${pad(c.node_id ?? "-", 5)} ${pad(c.attribution, 12)} ${pad(c.tool, 9)} ${c.file}  [${c.session_id}]` +
+                  (values.patch ? `\n${c.patch}` : ""),
+              )
+              .join("\n") + "\n"
+          : "No changes.\n",
+      );
+      return 0;
+    }
+
+    case "sessions": {
+      const list = repo.listSessions();
+      emit(list, () =>
+        list.length
+          ? list
+              .map((s) => `${pad(s.id, 38)} ${pad(s.ended_at ? "ended" : "open", 6)} active: ${pad(s.active_node ?? "-", 5)} last seen ${s.last_seen_at}`)
+              .join("\n") + "\n"
+          : "No sessions.\n",
+      );
+      return 0;
+    }
+
+    case "export": {
+      const text = JSON.stringify(repo.exportGraph(), null, 2) + "\n";
+      if (values.out) {
+        writeFileSync(values.out, text);
+        io.err(`wrote ${values.out}\n`);
+      } else io.out(text);
+      return 0;
+    }
+
+    default:
+      throw new UsageError(`unknown command '${cmd}'`);
+  }
+}

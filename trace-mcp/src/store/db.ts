@@ -1,0 +1,150 @@
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+
+/** Each entry is applied once, in order; `PRAGMA user_version` tracks progress. */
+const MIGRATIONS: string[] = [
+  `
+  CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+  CREATE TABLE prompts (
+    id TEXT PRIMARY KEY,
+    text TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE proposals (
+    id TEXT PRIMARY KEY,
+    prompt_id TEXT NOT NULL REFERENCES prompts(id),
+    status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected')),
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+  );
+
+  CREATE TABLE nodes (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL CHECK (kind IN ('explicit','implicit','constraint')),
+    status TEXT NOT NULL CHECK (status IN
+      ('proposed','approved','in_progress','done','dropped','superseded','rejected')),
+    acceptance TEXT NOT NULL DEFAULT '[]',
+    prompt_id TEXT NOT NULL REFERENCES prompts(id),
+    proposal_id TEXT NOT NULL REFERENCES proposals(id),
+    span_start INTEGER,
+    span_end INTEGER,
+    superseded_by TEXT REFERENCES nodes(id),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE node_deps (
+    node_id TEXT NOT NULL REFERENCES nodes(id),
+    depends_on_id TEXT NOT NULL REFERENCES nodes(id),
+    PRIMARY KEY (node_id, depends_on_id),
+    CHECK (node_id <> depends_on_id)
+  );
+
+  CREATE TABLE node_revisions (
+    id TEXT PRIMARY KEY,
+    node_id TEXT NOT NULL REFERENCES nodes(id),
+    proposal_id TEXT NOT NULL REFERENCES proposals(id),
+    action TEXT NOT NULL CHECK (action IN ('update','drop')),
+    title TEXT,
+    description TEXT,
+    depends_on TEXT,
+    acceptance TEXT,
+    reason TEXT,
+    superseded_by TEXT REFERENCES nodes(id),
+    state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','applied','rejected')),
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE changes (
+    id TEXT PRIMARY KEY,
+    node_id TEXT REFERENCES nodes(id),
+    attribution TEXT NOT NULL CHECK (attribution IN ('declared','active','unattributed')),
+    session_id TEXT NOT NULL,
+    tool TEXT NOT NULL CHECK (tool IN ('Edit','Write','Bash-reconciled')),
+    file TEXT NOT NULL,
+    operation TEXT NOT NULL CHECK (operation IN ('create','modify','delete')),
+    patch TEXT NOT NULL,
+    before_hash TEXT,
+    after_hash TEXT,
+    tool_use_id TEXT,
+    rationale TEXT,
+    ts TEXT NOT NULL,
+    CHECK ((attribution = 'unattributed') = (node_id IS NULL))
+  );
+  CREATE INDEX changes_node ON changes(node_id);
+  CREATE INDEX changes_file ON changes(file);
+  CREATE UNIQUE INDEX changes_tool_use ON changes(tool_use_id) WHERE tool_use_id IS NOT NULL;
+
+  CREATE TABLE active_node (
+    session_id TEXT PRIMARY KEY,
+    node_id TEXT NOT NULL REFERENCES nodes(id),
+    updated_at TEXT NOT NULL
+  );
+  `,
+  // v2: sessions (several Claude Code sessions may work on one project at once)
+  `
+  CREATE TABLE sessions (
+    id TEXT PRIMARY KEY,
+    cwd TEXT,
+    started_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    ended_at TEXT
+  );
+  `,
+  // v3: full before/after file text per change (zlib-compressed utf8), for the UI's code viewer
+  `
+  CREATE TABLE change_contents (
+    change_id TEXT PRIMARY KEY REFERENCES changes(id),
+    before_exists INTEGER NOT NULL,
+    after_exists INTEGER NOT NULL,
+    before_text BLOB,
+    after_text BLOB,
+    before_skipped TEXT CHECK (before_skipped IN ('binary','too_large','sensitive')),
+    after_skipped TEXT CHECK (after_skipped IN ('binary','too_large','sensitive'))
+  );
+  `,
+];
+
+export function openDb(path: string): DatabaseSync {
+  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  const db = new DatabaseSync(path);
+  db.exec("PRAGMA journal_mode = WAL");
+  db.exec("PRAGMA foreign_keys = ON");
+  db.exec("PRAGMA busy_timeout = 5000");
+  migrate(db);
+  return db;
+}
+
+function migrate(db: DatabaseSync): void {
+  const row = db.prepare("PRAGMA user_version").get() as { user_version: number };
+  for (let v = row.user_version; v < MIGRATIONS.length; v++) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.exec(MIGRATIONS[v]!);
+      db.exec(`PRAGMA user_version = ${v + 1}`);
+      db.exec("COMMIT");
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+}
+
+/** Runs `fn` inside BEGIN IMMEDIATE so concurrent writers (hook, MCP, CLI) serialize cleanly. */
+export function tx<T>(db: DatabaseSync, fn: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const out = fn();
+    db.exec("COMMIT");
+    return out;
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}

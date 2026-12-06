@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import { parseDiff, countDiff } from "./diff";
+import { buildFlow, indexGraph, ORPHAN_ID, summarize } from "./graph";
+import type { ExportedGraph, GraphChange, GraphNode } from "./types";
+
+const T = "2026-12-06T10:00:00Z";
+const node = (id: string, status: GraphNode["status"], depends_on: string[] = []): GraphNode => ({
+  id, title: `Nó ${id}`, description: "", kind: "explicit", status, depends_on, acceptance: [],
+  prompt_id: "P1", proposal_id: "PR1", prompt_span: null, superseded_by: null, created_at: T, updated_at: T,
+});
+const change = (id: string, node_id: string | null, patch = "@@ -1 +1 @@\n-a\n+b\n+c\n"): GraphChange => ({
+  id, node_id, attribution: node_id ? "active" : "unattributed", session_id: "S", tool: "Edit", file: `f${id}.ts`,
+  operation: "modify", patch, before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: T, has_content: true, content_skipped: null,
+});
+const graph = (over: Partial<ExportedGraph> = {}): ExportedGraph => ({
+  schema_version: 1, project_id: "p", exported_at: T, prompts: [], proposals: [], nodes: [], revisions: [],
+  changes: [], sessions: [], active_nodes: {}, ...over,
+});
+
+describe("parseDiff", () => {
+  it("numbers lines and classifies them", () => {
+    const lines = parseDiff("--- a/x\n+++ b/x\n@@ -3,2 +3,3 @@\n ctx\n-old\n+new1\n+new2\n");
+    expect(lines.map((l) => l.kind)).toEqual(["meta", "meta", "hunk", "ctx", "del", "add", "add"]);
+    expect(lines[3]).toMatchObject({ oldNo: 3, newNo: 3, text: "ctx" });
+    expect(lines[4]).toMatchObject({ oldNo: 4, newNo: null });
+    expect(lines[6]).toMatchObject({ newNo: 5 });
+  });
+
+  it("treats placeholders and no-newline markers as notes, and counts only real changes", () => {
+    expect(parseDiff("(binary file; content not diffed)\n--- a/x\n+++ b/x\n").map((l) => l.kind)).toEqual(["note", "meta", "meta"]);
+    expect(parseDiff("@@ -1 +1 @@\n-a\n+b\n\\ No newline at end of file\n").at(-1)?.kind).toBe("note");
+    expect(countDiff("--- a/x\n+++ b/x\n@@ -1 +1,2 @@\n-a\n+b\n+c\n")).toEqual({ added: 2, removed: 1 });
+  });
+
+  it("does not mistake a removed line starting with '--' for a header", () => {
+    expect(countDiff("@@ -1,2 +1,1 @@\n--- not a header\n+x\n")).toEqual({ added: 1, removed: 1 });
+  });
+});
+
+describe("indexGraph / buildFlow", () => {
+  const g = graph({
+    nodes: [node("R1", "done"), node("R2", "in_progress", ["R1"]), node("R3", "proposed", ["R2"]), node("R4", "rejected")],
+    changes: [change("C1", "R1"), change("C2", "R2"), change("C3", "R2"), change("C4", null)],
+    sessions: [
+      { id: "A", cwd: null, started_at: T, last_seen_at: T, ended_at: null, active_node: "R2" },
+      { id: "B", cwd: null, started_at: T, last_seen_at: T, ended_at: T, active_node: "R2" },
+    ],
+  });
+  const idx = indexGraph(g);
+
+  it("aggregates changes per node and isolates orphans", () => {
+    expect(idx.statsByNode.get("R2")).toEqual({ changes: 2, added: 4, removed: 2, files: 2 });
+    expect(idx.orphanChanges.map((c) => c.id)).toEqual(["C4"]);
+    expect(idx.dependents.get("R1")).toEqual(["R2"]);
+  });
+
+  it("counts only open sessions as working on a node", () => {
+    expect(idx.sessionsByNode.get("R2")).toEqual(["A"]);
+  });
+
+  it("hides inactive nodes unless asked, and always adds the orphan node", () => {
+    const hidden = buildFlow(idx, { showInactive: false, selectedId: null });
+    expect(hidden.nodes.map((n) => n.id)).toEqual(["R1", "R2", "R3", ORPHAN_ID]);
+    expect(buildFlow(idx, { showInactive: true, selectedId: null }).nodes.map((n) => n.id)).toContain("R4");
+  });
+
+  it("lays dependencies out to the left and puts the orphan node below everything", () => {
+    const { nodes, edges } = buildFlow(idx, { showInactive: false, selectedId: "R2" });
+    const pos = Object.fromEntries(nodes.map((n) => [n.id, n.position]));
+    expect(pos["R1"]!.x).toBeLessThan(pos["R2"]!.x);
+    expect(pos["R2"]!.x).toBeLessThan(pos["R3"]!.x);
+    expect(pos[ORPHAN_ID]!.y).toBeGreaterThan(Math.max(pos["R1"]!.y, pos["R2"]!.y, pos["R3"]!.y));
+    expect(edges.map((e) => e.id)).toEqual(["R1->R2", "R2->R3"]);
+    expect(edges.find((e) => e.id === "R2->R3")).toMatchObject({ dashed: true });
+    expect(edges.find((e) => e.id === "R1->R2")).toMatchObject({ animated: true, dashed: false });
+    expect(nodes.find((n) => n.id === "R2")?.selected).toBe(true);
+  });
+
+  it("drops edges to hidden nodes and survives an empty graph", () => {
+    const only = indexGraph(graph({ nodes: [node("R1", "rejected"), node("R2", "approved", ["R1"])] }));
+    expect(buildFlow(only, { showInactive: false, selectedId: null }).edges).toEqual([]);
+    expect(buildFlow(indexGraph(graph()), { showInactive: false, selectedId: null }).nodes).toHaveLength(1);
+  });
+
+  it("summarizes live nodes", () => {
+    expect(summarize(idx)).toEqual({ total: 3, inProgress: 1, done: 1, proposed: 1, orphans: 1 });
+  });
+});
