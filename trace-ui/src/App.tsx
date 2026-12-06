@@ -11,7 +11,9 @@ import { SessionsPanel } from "./components/SessionsPanel";
 import { Button, Empty, ErrorNote } from "./components/ui";
 import { FlowCanvas } from "./features/flow/FlowCanvas";
 import { useProject } from "./hooks/useProject";
+import { useAlerts } from "./hooks/useAlerts";
 import { useTraceGraph } from "./hooks/useTraceGraph";
+import { NOTIFY_KEY, notifyEnabled } from "./lib/alerts";
 import { indexGraph, ORPHAN_ID, summarize } from "./lib/graph";
 import { demoGraph } from "./lib/demo";
 import { EMPTY_FILTER, isSearchShortcut, listNodes, matchingIds, matchOrphans, type NodeFilter, type Sort } from "./lib/filter";
@@ -47,6 +49,14 @@ export function App() {
   const [view, setView] = useState<View>("graph");
   const [sort, setSort] = useState<Sort>({ key: "id", dir: "asc" });
   const searchRef = useRef<HTMLInputElement>(null);
+  const [notify, setNotify] = useState(() => notifyEnabled());
+  const toggleNotify = useCallback(() => {
+    setNotify((v) => {
+      localStorage.setItem(NOTIFY_KEY, v ? "off" : "on");
+      return !v;
+    });
+  }, []);
+  useAlerts(graph, notify, () => setTab("proposals"));
 
   // "/" (or Ctrl/Cmd+K) jumps to the search from anywhere, like most tools with a long list.
   useEffect(() => {
@@ -180,6 +190,11 @@ export function App() {
             <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-400/15 dark:text-amber-300" title="Changes outside the node's declared scope">
               ⚠ {counts.outOfScope} out of scope
             </span>
+          )}
+          {!api.isDemo() && (
+            <label className="flex cursor-pointer items-center gap-1" title="Desktop notification when a proposal needs approval, or the AI is blocked waiting for it (only while the app is in the background)">
+              <input type="checkbox" checked={notify} onChange={toggleNotify} /> notify
+            </label>
           )}
           {!api.isDemo() && <Button onClick={pick} className="py-1 text-xs">Change project…</Button>}
         </div>

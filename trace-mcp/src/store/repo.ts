@@ -351,6 +351,19 @@ export class TraceRepo {
     this.run("INSERT INTO events(ts, session_id, kind, ref, detail) VALUES(?,?,?,?,?)", this.now(), sessionId, kind, ref, detail);
   }
 
+  /**
+   * The AI tried to edit while waiting for the user's approval. Logged at most once per `everyMs` per session,
+   * so a model that retries in a loop raises one alert, not hundreds. Returns whether it was logged.
+   */
+  recordBlocked(sessionId: string, detail: string, everyMs = 60_000): boolean {
+    return tx(this.db, () => {
+      const last = this.get("SELECT ts FROM events WHERE kind = 'edit_blocked' AND session_id = ? ORDER BY id DESC LIMIT 1", sessionId);
+      if (last && Date.parse(this.now()) - Date.parse(last["ts"] as string) < everyMs) return false;
+      this.logEvent("edit_blocked", sessionId, null, detail);
+      return true;
+    });
+  }
+
   listEvents(): GraphEvent[] {
     return this.all("SELECT * FROM events ORDER BY id").map((r) => ({
       id: r["id"] as number,
@@ -794,11 +807,6 @@ export class TraceRepo {
   // ----------------------------------------------------------------- changes
 
   /**
-   * Stores a captured diff. Attribution: explicit node -> "declared"; else the
-   * session's active node -> "active"; else "unattributed" (the AI did something unrequested).
-   * Idempotent on `toolUseId`.
-   */
-  /**
    * Other sessions that could have made an edit at `at` (ISO time): already started, and not ended before it.
    * A session silent for 6 hours is treated as dead (a crashed one never records its end).
    */
@@ -810,6 +818,11 @@ export class TraceRepo {
     ).map((r) => r["id"] as string);
   }
 
+  /**
+   * Stores a captured diff. Attribution: explicit node -> "declared"; else the
+   * session's active node -> "active"; else "unattributed" (the AI did something unrequested).
+   * Idempotent on `toolUseId`.
+   */
   recordChange(input: RecordChangeInput): GraphChange {
     return tx(this.db, () => {
       if (input.toolUseId) {

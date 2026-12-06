@@ -121,7 +121,15 @@ export function preToolUse(ctx: HookCtx, input: HookInput): HookResult {
 
   ctx.repo.touchSession(input.session_id, { cwd: input.cwd ?? null });
   const gate = ctx.repo.checkGate(input.session_id);
-  if (!gate.ok) return deny(gate.message);
+  if (!gate.ok) {
+    // Waiting on the user: leave a trace so the app can tell them. Best effort; never changes the verdict.
+    if (gate.code === "no_active_node" && ctx.repo.listProposals("pending").length > 0) {
+      try {
+        ctx.repo.recordBlocked(input.session_id, target?.rel ?? tool);
+      } catch { /* the deny below is what matters */ }
+    }
+    return deny(gate.message);
+  }
 
   // Scope: the node is approved, but is this file one it was approved to touch?
   if (target && !matchesScope(gate.node.scope, target.rel) && (ctx.config ?? DEFAULT_CONFIG).scopeMode === "block") {

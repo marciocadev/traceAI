@@ -155,6 +155,7 @@ async fn bridge(state: State<'_, AppState>, request: Value) -> Result<Value, Err
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![get_project, set_project, bridge])
         .run(tauri::generate_context!())
