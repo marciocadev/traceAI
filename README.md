@@ -30,6 +30,21 @@ It also supports **several Claude Code sessions** at once in the same project; e
 
 ## Installation
 
+### The desktop app
+
+Every release on the [Releases page](https://github.com/marciocadev/traceAI/releases) carries installers built by CI on each OS, with Node bundled (nothing else to install):
+
+| OS | File |
+|---|---|
+| Windows x64 | `Trace_<version>_x64-setup.exe` or `Trace_<version>_x64_en-US.msi` |
+| macOS Apple Silicon | `Trace_<version>_aarch64.dmg` |
+| macOS Intel | `Trace_<version>_x64.dmg` |
+| Linux x64 | `Trace_<version>_amd64.deb`, `Trace-<version>-1.x86_64.rpm` or `Trace_<version>_amd64.AppImage` |
+
+The builds are **not code-signed** yet. Windows SmartScreen may warn ("More info → Run anyway"). On macOS, open the app with right-click → **Open** the first time, or run `xattr -dr com.apple.quarantine /Applications/Trace.app`.
+
+The window follows each OS: native title bar on Windows; on macOS the traffic lights sit over the app's header, which is the drag area; on Linux the native title bar always gets minimize and maximize next to close, even where the desktop's layout shows close only (GNOME's default, and WSLg).
+
 ### As a Claude Code plugin (no script to run)
 
 ```
@@ -190,6 +205,12 @@ trace init --git-hook
 - Both hooks are fail-safe (`|| true`): tracing can never block a commit. An existing hook of yours is kept, and our block is added once between `# trace:begin` / `# trace:end`.
 
 `trace report [--since <ref>]` prints Markdown for a PR description: each requirement with its criteria, review progress, commits and files; a section for changes **off the plan** (no requirement); and requirements with no code (a `done` node with no changes is flagged). With `--since`, only changes carried by commits after that ref are included, plus ones not committed yet.
+
+## The app window
+
+- **Theme**: the ☀ / ☾ / ◐ switch at the right of the header picks light, dark or the system's theme (the code viewer follows it). The choice is remembered.
+- **Arranging the graph**: drag any node to where you want it. The layout is saved per project and survives refreshes and restarts; new nodes are placed automatically. **Reset layout** (top right of the canvas) goes back to the automatic layout.
+- **Minimize / maximize**: in the native title bar on every OS. On Linux the app adds them next to close when the desktop's button layout leaves them out (GNOME's default `appmenu:close`, and WSLg).
 
 ## Connected requirements
 

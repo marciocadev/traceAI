@@ -29,7 +29,9 @@ const [major, minor] = execFileSync(nodePath, ["-p", "process.versions.node"], {
 if (major < 22 || (major === 22 && minor < 5)) throw new Error(`${nodePath} is Node ${major}.${minor}; node:sqlite needs >= 22.5`);
 
 // 1. The bridge as a single file. node:* modules stay external (they ship inside the Node binary).
-execFileSync(join(ui, "node_modules", ".bin", "rolldown"), [
+// Run rolldown's JS entry with this Node: `.bin/rolldown` is a shell shim that Windows cannot exec directly.
+execFileSync(process.execPath, [
+  join(ui, "node_modules", "rolldown", "bin", "cli.mjs"),
   join(mcp, "src", "cli", "bridge.ts"), "--file", join(tauri, "resources", "bridge.mjs"),
   "--format", "esm", "--platform", "node", "--minify",
 ], { stdio: "inherit" });

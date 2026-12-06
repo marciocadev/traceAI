@@ -1,4 +1,4 @@
-# Every merged pull request becomes a new version and a GitHub release.
+# Every merged pull request becomes a new version and a GitHub release, with installers for each OS.
 #   label "release:major" (or "breaking")  -> major
 #   title starting with "feat"              -> minor
 #   anything else                           -> patch
@@ -23,6 +23,8 @@ jobs:
   release:
     if: github.event.pull_request.merged == true && !contains(github.event.pull_request.labels.*.name, 'release:skip')
     runs-on: ubuntu-latest
+    outputs:
+      tag: v${{ steps.bump.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -76,3 +78,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.bump.outputs.version }}
         run: gh release create "v$VERSION" --title "v$VERSION" --generate-notes --verify-tag
+
+  # Installers for Windows, Linux and macOS, attached to the release just published.
+  app:
+    needs: release
+    uses: ./.github/workflows/build-app.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    permissions:
+      contents: write

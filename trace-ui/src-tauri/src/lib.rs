@@ -227,12 +227,79 @@ async fn export_report(
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// Linux: GTK draws the window's title bar itself and takes its buttons from the desktop's
+/// `gtk-decoration-layout`, which on GNOME (and WSLg) is usually `appmenu:close`: close only, no minimize or
+/// maximize. Returns that layout with both added next to close, or None when it already has them.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn with_min_max(layout: &str) -> Option<String> {
+    let (left, right) = layout.split_once(':').unwrap_or(("", layout));
+    let items = |side: &str| -> Vec<String> {
+        side.split(',').map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).collect()
+    };
+    let (left, mut right) = (items(left), items(right));
+    let has = |b: &str| left.iter().chain(right.iter()).any(|x| x == b);
+    let missing: Vec<&str> = ["minimize", "maximize"].into_iter().filter(|b| !has(b)).collect();
+    if missing.is_empty() {
+        return None;
+    }
+    if left.iter().any(|b| b == "close") {
+        // buttons on the left (macOS-like setups): keep them together there
+        let mut l = left.clone();
+        let at = l.iter().position(|b| b == "close").unwrap();
+        for (i, b) in missing.iter().enumerate() {
+            l.insert(at + 1 + i, b.to_string());
+        }
+        return Some(format!("{}:{}", l.join(","), right.join(",")));
+    }
+    right.retain(|b| b != "close");
+    right.extend(missing.iter().map(|b| b.to_string()));
+    right.push("close".into());
+    Some(format!("{}:{}", left.join(","), right.join(",")))
+}
+
 pub fn run() {
     tauri::Builder::default()
+        .setup(|_app| {
+            #[cfg(target_os = "linux")]
+            {
+                use gtk::prelude::*;
+                if let Some(settings) = gtk::Settings::default() {
+                    let current = settings.gtk_decoration_layout().map(|s| s.to_string()).unwrap_or_default();
+                    if let Some(layout) = with_min_max(&current) {
+                        settings.set_gtk_decoration_layout(Some(&layout));
+                    }
+                }
+            }
+            Ok(())
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![get_project, set_project, bridge, export_report])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o app");
+}
+
+#[cfg(test)]
+mod title_bar_tests {
+    use super::with_min_max;
+
+    #[test]
+    fn adds_minimize_and_maximize_next_to_close() {
+        assert_eq!(with_min_max("appmenu:close").as_deref(), Some("appmenu:minimize,maximize,close"));
+        assert_eq!(with_min_max(":close").as_deref(), Some(":minimize,maximize,close"));
+        assert_eq!(with_min_max("").as_deref(), Some(":minimize,maximize,close"));
+        assert_eq!(with_min_max("menu:maximize,close").as_deref(), Some("menu:maximize,minimize,close"));
+    }
+
+    #[test]
+    fn keeps_buttons_on_the_left_when_close_is_there() {
+        assert_eq!(with_min_max("close:appmenu").as_deref(), Some("close,minimize,maximize:appmenu"));
+    }
+
+    #[test]
+    fn leaves_a_layout_that_already_has_them() {
+        assert_eq!(with_min_max("appmenu:minimize,maximize,close"), None);
+        assert_eq!(with_min_max("close,minimize,maximize:"), None);
+    }
 }

@@ -8,6 +8,7 @@ import { NodeTable } from "./components/NodeTable";
 import { TimelinePanel } from "./components/TimelinePanel";
 import { OrphanDetail } from "./components/OrphanDetail";
 import { ProposalsPanel } from "./components/ProposalsPanel";
+import { headerChrome, ThemeSwitch } from "./components/WindowChrome";
 import { SessionsPanel } from "./components/SessionsPanel";
 import { Button, Empty, ErrorNote } from "./components/ui";
 import { FlowCanvas } from "./features/flow/FlowCanvas";
@@ -35,6 +36,7 @@ interface ViewerState {
 }
 
 export function App() {
+  const chrome = useMemo(headerChrome, []);
   const { project, error: projectError, loading, pick } = useProject();
   const { graph, error, adopt } = useTraceGraph(project !== null);
   const index = useMemo(() => (graph ? indexGraph(graph) : null), [graph]);
@@ -143,7 +145,10 @@ export function App() {
 
   return (
     <Shell>
-      <header className="flex h-12 shrink-0 items-center gap-4 border-b border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-900">
+      <header
+        {...(chrome.dragRegion ? { "data-tauri-drag-region": true } : {})}
+        className={cx("flex h-12 shrink-0 items-center gap-4 border-b border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900", chrome.className)}
+      >
         <h1 className="text-sm font-bold tracking-wide">Trace</h1>
         <span className="truncate text-sm text-zinc-600 dark:text-zinc-300" title={project}>{basename(project)}</span>
         {api.isDemo() && <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800 dark:bg-amber-400/15 dark:text-amber-300">demo · read-only</span>}
@@ -199,6 +204,7 @@ export function App() {
           )}
           {!api.isDemo() && <ExportMenu />}
           {!api.isDemo() && <Button onClick={pick} className="py-1 text-xs">Change project…</Button>}
+          <ThemeSwitch />
         </div>
       </header>
 
