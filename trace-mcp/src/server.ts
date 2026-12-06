@@ -7,7 +7,7 @@ import { registerTools } from "./tools/index.js";
  * `criteriaVerifier` is passed in, not read from `repo`: as a plugin the repo is opened lazily, and reading it while
  * registering tools would turn tracing on in every project the server merely starts in.
  */
-export function createServer(repo: TraceRepo, opts: { criteriaVerifier?: CriteriaVerifier } = {}): McpServer {
+export function createServer(repo: TraceRepo, opts: { criteriaVerifier?: CriteriaVerifier; permissionWaitMs?: number } = {}): McpServer {
   const server = new McpServer(
     { name: "trace-mcp", version: "0.1.0" },
     {
@@ -17,6 +17,6 @@ export function createServer(repo: TraceRepo, opts: { criteriaVerifier?: Criteri
         "propose requirements with graph_create BEFORE editing and wait for the user's approval; you cannot approve.",
     },
   );
-  registerTools(server, repo, opts.criteriaVerifier ?? "ai");
+  registerTools(server, repo, opts.criteriaVerifier ?? "ai", opts.permissionWaitMs);
   return server;
 }

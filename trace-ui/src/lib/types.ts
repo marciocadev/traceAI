@@ -7,6 +7,7 @@ export {
   type GraphEvent,
   type GraphHookError,
   type GraphNode,
+  type GraphPermission,
   type GraphProposal,
   type GraphPrompt,
   type GraphRevision,

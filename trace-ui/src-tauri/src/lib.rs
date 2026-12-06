@@ -8,8 +8,10 @@ use std::time::{Duration, SystemTime};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, State};
 
+mod claude;
+
 /// Operations the UI may ask the bridge for. Anything else is refused before spawning a process.
-const ALLOWED_OPS: [&str; 9] = [
+const ALLOWED_OPS: [&str; 10] = [
     "export",
     "approve",
     "reject",
@@ -18,6 +20,7 @@ const ALLOWED_OPS: [&str; 9] = [
     "review",
     "review_node",
     "link",
+    "permission",
     "criterion",
 ];
 
@@ -43,6 +46,21 @@ struct AppState {
     project: Mutex<Option<PathBuf>>,
     /// Bumped on every project switch so stale watcher threads stop themselves.
     watcher_gen: Arc<AtomicU64>,
+    claude: claude::ClaudeRun,
+}
+
+/// Sends a prompt to Claude Code in the current project (a new session, or `session_id` resumed). Output arrives
+/// as `claude-event`s, then one `claude-exit`.
+#[tauri::command]
+fn send_prompt(app: AppHandle, state: State<'_, AppState>, prompt: String, session_id: Option<String>) -> Result<(), Error> {
+    let project = current_project(&state)?;
+    claude::start(app, state.claude.clone(), project, prompt, session_id).map_err(Error::Msg)
+}
+
+/// Stops the running prompt, if any.
+#[tauri::command]
+fn cancel_prompt(state: State<'_, AppState>) -> bool {
+    claude::cancel(&state.claude)
 }
 
 /// Where the bridge script and the Node runtime come from.
@@ -334,7 +352,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![get_project, set_project, bridge, export_report])
+        .invoke_handler(tauri::generate_handler![get_project, set_project, bridge, export_report, send_prompt, cancel_prompt])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o app");
 }

@@ -5,7 +5,7 @@ import type { ExportedGraph, GraphEvent } from "./types";
 const T = "2026-12-06T10:00:00Z";
 const g = (over: Partial<ExportedGraph> = {}): ExportedGraph => ({
   schema_version: 1, project_id: "p", exported_at: T, prompts: [], proposals: [], nodes: [], revisions: [], changes: [], sessions: [],
-  active_nodes: {}, hook_errors: [], events: [], ...over,
+  active_nodes: {}, hook_errors: [], events: [], permissions: [], ...over,
 });
 const proposal = (id: string, status: "pending" | "approved" | "rejected" = "pending") => ({ id, prompt_id: "P" + id.slice(2), status, created_at: T, decided_at: null });
 const prompt = (id: string, text: string) => ({ id, text, session_id: "S", created_at: T });

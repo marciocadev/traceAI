@@ -30,6 +30,10 @@ export const BridgeRequest = z.discriminatedUnion("op", [
     args: z.object({ changeIds: z.array(z.string().min(1)).min(1).max(500), reviewed: z.boolean() }),
   }),
   z.object({ op: z.literal("review_node"), args: z.object({ nodeId: z.string().min(1) }) }),
+  z.object({
+    op: z.literal("permission"),
+    args: z.object({ id: z.number().int().min(1), allow: z.boolean(), message: z.string().max(2000).optional() }),
+  }),
   z.object({ op: z.literal("link"), args: z.object({ nodeId: z.string().min(1), dependsOn: z.string().min(1) }) }),
   z.object({
     op: z.literal("assign_change"),
@@ -64,6 +68,9 @@ export function runBridge(repo: TraceRepo, raw: unknown): BridgeResponse {
         break;
       case "review_node":
         repo.reviewNode(req.args.nodeId);
+        break;
+      case "permission":
+        repo.decidePermission(req.args.id, req.args.allow, req.args.message);
         break;
       case "link":
         repo.linkDependency(req.args.nodeId, req.args.dependsOn);

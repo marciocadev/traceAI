@@ -70,6 +70,9 @@ export const demoGraph: ExportedGraph = {
     { id: 7, ts: T(12), session_id: "sess-demo-1", kind: "node_activated", ref: "R2", detail: null },
     { id: 8, ts: T(20), session_id: "sess-demo-1", kind: "proposal_created", ref: "PR2", detail: "Now add GitHub login and replace the refresh token" },
   ],
+  permissions: [
+    { id: 1, session_id: "a1b2c3d4", tool_name: "Bash", input: JSON.stringify({ command: "npm test -- auth", description: "Run the auth tests" }), status: "pending", message: null, created_at: T(20), decided_at: null },
+  ],
   hook_errors: [
     { id: 1, event: "post-tool-use", session_id: "sess-demo-1", message: "Error: SQLITE_BUSY: database is locked\n    at TraceRepo.recordChange (repo.js:412)", ts: T(12) },
     { id: 2, event: "stop", session_id: "sess-demo-1", message: "reconcile failed: git status exited with 128", ts: T(26) },

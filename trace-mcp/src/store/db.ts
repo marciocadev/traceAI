@@ -166,6 +166,20 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX events_session ON events(session_id, id);
   `,
+  // v12: Claude asks to use a tool (run a command...) and the user answers in the app
+  `
+  CREATE TABLE permission_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT,
+    tool_name TEXT NOT NULL,
+    input TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    message TEXT,
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+  );
+  CREATE INDEX permission_requests_pending ON permission_requests(status, id);
+  `,
 ];
 
 export function openDb(path: string): DatabaseSync {

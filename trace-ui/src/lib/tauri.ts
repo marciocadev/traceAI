@@ -33,7 +33,8 @@ type Request =
   | { op: "criterion"; args: { nodeId: string; index: number; met: boolean } }
   | { op: "review"; args: { changeIds: string[]; reviewed: boolean } }
   | { op: "review_node"; args: { nodeId: string } }
-  | { op: "link"; args: { nodeId: string; dependsOn: string } };
+  | { op: "link"; args: { nodeId: string; dependsOn: string } }
+  | { op: "permission"; args: { id: number; allow: boolean; message?: string } };
 
 async function call(request: Request): Promise<ExportedGraph> {
   if (!isTauri()) {
@@ -57,6 +58,15 @@ export const LAST_PROJECT_KEY = "trace.project";
 
 export const api = {
   isDemo: () => !isTauri(),
+
+  /** Answers Claude's request to use a tool (asked through trace's permission_prompt). */
+  answerPermission: (id: number, allow: boolean, message?: string) => call({ op: "permission", args: { id, allow, message } }),
+  /** Runs Claude Code on a prompt in the project; output comes back as `claude-event`s, then `claude-exit`. */
+  sendPrompt: (prompt: string, sessionId: string | null) => invoke<void>("send_prompt", { prompt, sessionId }),
+  cancelPrompt: () => invoke<boolean>("cancel_prompt"),
+  onClaudeEvent: (cb: (e: unknown) => void): Promise<UnlistenFn> => listen<unknown>("claude-event", (e) => cb(e.payload)),
+  onClaudeExit: (cb: (e: { code: number | null; stderr: string }) => void): Promise<UnlistenFn> =>
+    listen<{ code: number | null; stderr: string }>("claude-exit", (e) => cb(e.payload)),
 
   /** Folder picker (desktop only). */
   async pickProject(): Promise<string | null> {

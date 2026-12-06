@@ -17,6 +17,7 @@ import {
   type Criterion,
   type GraphChange,
   type GraphNode,
+  type GraphPermission,
   type GraphProposal,
   type GraphEvent,
   type EventKind,
@@ -355,7 +356,63 @@ export class TraceRepo {
       active_nodes: active,
       hook_errors: this.listHookErrors(),
       events: this.listEvents(),
+      permissions: this.pendingPermissions(),
     };
+  }
+
+  // ------------------------------------------------------------ permissions
+
+  private mapPermission(r: Row): GraphPermission {
+    return {
+      id: r["id"] as number,
+      session_id: (r["session_id"] as string | null) ?? null,
+      tool_name: r["tool_name"] as string,
+      input: r["input"] as string,
+      status: r["status"] as GraphPermission["status"],
+      message: (r["message"] as string | null) ?? null,
+      created_at: r["created_at"] as string,
+      decided_at: (r["decided_at"] as string | null) ?? null,
+    };
+  }
+
+  /** Claude wants to use a tool; the user answers in the app. Returns the request to poll. */
+  requestPermission(sessionId: string | null, toolName: string, input: unknown): GraphPermission {
+    return tx(this.db, () => {
+      const r = this.db
+        .prepare("INSERT INTO permission_requests(session_id, tool_name, input, created_at) VALUES(?,?,?,?) RETURNING *")
+        .get(sessionId, toolName, JSON.stringify(input ?? {}), this.now()) as unknown as Row;
+      this.logEvent("permission_requested", sessionId, null, toolName);
+      return this.mapPermission(r);
+    });
+  }
+
+  getPermission(id: number): GraphPermission | null {
+    const r = this.get("SELECT * FROM permission_requests WHERE id = ?", id);
+    return r ? this.mapPermission(r) : null;
+  }
+
+  pendingPermissions(): GraphPermission[] {
+    return this.all("SELECT * FROM permission_requests WHERE status = 'pending' ORDER BY id").map((r) => this.mapPermission(r));
+  }
+
+  /** Human-only (the app). Answers once; a request that timed out cannot be answered any more. */
+  decidePermission(id: number, allow: boolean, message?: string): GraphPermission {
+    return tx(this.db, () => {
+      const p = this.getPermission(id);
+      if (!p) throw new TraceError("not_found", `Permission request ${id} does not exist`);
+      if (p.status !== "pending") throw new TraceError("invalid_state", `Permission request ${id} is already ${p.status}`);
+      this.run(
+        "UPDATE permission_requests SET status = ?, message = ?, decided_at = ? WHERE id = ?",
+        allow ? "allowed" : "denied", message?.trim() || null, this.now(), id,
+      );
+      this.logEvent("permission_decided", null, null, `${allow ? "allowed" : "denied"}: ${p.tool_name}`);
+      return this.getPermission(id)!;
+    });
+  }
+
+  /** Nobody answered in time: the request is closed so a late click does not pretend to matter. */
+  expirePermission(id: number): void {
+    this.run("UPDATE permission_requests SET status = 'expired', decided_at = ? WHERE id = ? AND status = 'pending'", this.now(), id);
   }
 
   // ------------------------------------------------------------------ events

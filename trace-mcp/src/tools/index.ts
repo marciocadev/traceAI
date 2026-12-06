@@ -74,7 +74,12 @@ function withOverlaps(repo: TraceRepo, result: { proposal_id: string; node_ids: 
   };
 }
 
-export function registerTools(server: McpServer, repo: TraceRepo, criteriaVerifier: "ai" | "user" = "ai"): void {
+export function registerTools(
+  server: McpServer,
+  repo: TraceRepo,
+  criteriaVerifier: "ai" | "user" = "ai",
+  permissionWaitMs = 10 * 60_000,
+): void {
   // One MCP process serves exactly one Claude Code session (and its subagents), so the first
   // explicit session id is bound to the process and used when later calls omit it.
   let bound: string | undefined;
@@ -173,6 +178,48 @@ export function registerTools(server: McpServer, repo: TraceRepo, criteriaVerifi
       inputSchema: { node_id: z.string().min(1), status: ModelSettableStatus, session_id: sessionId },
     },
     guard((a: { node_id: string; status: ModelSettableStatus; session_id?: string }) => summarizeNode(repo.setStatus(a.node_id, a.status, resolve(a.session_id)))),
+  );
+
+  // Wired as `--permission-prompt-tool` when the Trace app runs Claude: instead of a terminal prompt, the
+  // question shows up in the app and this call waits for the user's answer.
+  server.registerTool(
+    "permission_prompt",
+    {
+      title: "Ask the user, in the Trace app, to allow a tool call",
+      description:
+        "Used by Claude Code itself (as its permission prompt tool) when the session was started from the Trace app. " +
+        "Do not call it yourself.",
+      inputSchema: {
+        tool_name: z.string().min(1),
+        input: z.record(z.string(), z.unknown()).default({}),
+        tool_use_id: z.string().optional(),
+      },
+    },
+    async (a: { tool_name: string; input: Record<string, unknown> }) => {
+      // trace's own tools need no question: none of them can approve anything, that stays in the app.
+      if (/^mcp__(?:plugin_trace_)?trace__/.test(a.tool_name)) {
+        return { content: [{ type: "text" as const, text: JSON.stringify({ behavior: "allow", updatedInput: a.input }) }] };
+      }
+      const req = repo.requestPermission(bound ?? null, a.tool_name, a.input);
+      const deadline = Date.now() + permissionWaitMs;
+      for (;;) {
+        const p = repo.getPermission(req.id);
+        if (p && p.status !== "pending") {
+          const answer =
+            p.status === "allowed"
+              ? { behavior: "allow", updatedInput: a.input }
+              : { behavior: "deny", message: p.message ?? "The user denied this in the Trace app." };
+          return { content: [{ type: "text" as const, text: JSON.stringify(answer) }] };
+        }
+        if (Date.now() >= deadline) {
+          repo.expirePermission(req.id);
+          return {
+            content: [{ type: "text" as const, text: JSON.stringify({ behavior: "deny", message: "Nobody answered in the Trace app in time." }) }],
+          };
+        }
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    },
   );
 
   if (criteriaVerifier === "ai") {

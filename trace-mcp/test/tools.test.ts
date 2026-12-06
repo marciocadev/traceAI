@@ -29,7 +29,7 @@ describe("MCP tools", () => {
   it("lists the expected tools and the graph resource", async () => {
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(names).toEqual(
-      ["change_annotate", "changes_list", "criterion_verify", "graph_amend", "graph_create", "graph_get", "node_activate", "node_set_status"],
+      ["change_annotate", "changes_list", "criterion_verify", "graph_amend", "graph_create", "graph_get", "node_activate", "node_set_status", "permission_prompt"],
     );
     expect(names).not.toContain("node_approve");
     // Approving, rejecting and reviewing diffs are the user's acts: no tool may expose them, under any name.
@@ -209,5 +209,40 @@ describe("MCP tools", () => {
     const c = new Client({ name: "t", version: "0" });
     await c.connect(b);
     expect((await c.listTools()).tools.map((t) => t.name)).not.toContain("criterion_verify");
+  });
+
+  it("permission_prompt lets trace's own tools through without asking", async () => {
+    for (const name of ["mcp__trace__graph_create", "mcp__plugin_trace_trace__node_activate"]) {
+      const r = await client.callTool({ name: "permission_prompt", arguments: { tool_name: name, input: { node_id: "R1" } } });
+      expect(JSON.parse((r as { content: { text: string }[] }).content[0]!.text)).toEqual({ behavior: "allow", updatedInput: { node_id: "R1" } });
+    }
+    expect(repo.pendingPermissions()).toEqual([]);
+  });
+
+  it("permission_prompt waits for the user's answer in the app, and denies when nobody answers", async () => {
+    const ask = client.callTool({ name: "permission_prompt", arguments: { tool_name: "Bash", input: { command: "npm test" } } });
+    let pending = repo.pendingPermissions();
+    for (let i = 0; i < 50 && pending.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      pending = repo.pendingPermissions();
+    }
+    expect(pending).toMatchObject([{ tool_name: "Bash", input: '{"command":"npm test"}', status: "pending" }]);
+    repo.decidePermission(pending[0]!.id, true);
+    const allowed = JSON.parse(((await ask) as { content: { text: string }[] }).content[0]!.text);
+    expect(allowed).toEqual({ behavior: "allow", updatedInput: { command: "npm test" } });
+
+    const ask2 = client.callTool({ name: "permission_prompt", arguments: { tool_name: "Bash", input: { command: "rm x" } } });
+    while (repo.pendingPermissions().length === 0) await new Promise((r) => setTimeout(r, 20));
+    repo.decidePermission(repo.pendingPermissions()[0]!.id, false, "not that");
+    expect(JSON.parse(((await ask2) as { content: { text: string }[] }).content[0]!.text)).toEqual({ behavior: "deny", message: "not that" });
+    expect(() => repo.decidePermission(pending[0]!.id, false)).toThrow(/already allowed/);
+
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await createServer(repo, { permissionWaitMs: 50 }).connect(a);
+    const quick = new Client({ name: "t", version: "0" });
+    await quick.connect(b);
+    const timedOut = JSON.parse(((await quick.callTool({ name: "permission_prompt", arguments: { tool_name: "WebFetch", input: {} } })) as { content: { text: string }[] }).content[0]!.text);
+    expect(timedOut.behavior).toBe("deny");
+    expect(repo.pendingPermissions()).toEqual([]); // expired, not left hanging in the app
   });
 });
