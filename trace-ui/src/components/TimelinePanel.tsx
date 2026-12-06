@@ -10,6 +10,7 @@ const DOT: Record<EntryKind, string> = {
   proposal_created: "bg-violet-500",
   proposal_approved: "bg-emerald-500",
   proposal_rejected: "bg-rose-500",
+  edit_blocked: "bg-orange-500",
   node_activated: "bg-indigo-500",
   node_status: "bg-sky-500",
   criterion_marked: "bg-emerald-500",

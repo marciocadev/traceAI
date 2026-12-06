@@ -180,6 +180,10 @@ A node's acceptance criteria are checkboxes that **only you** can tick, so a nod
 - When an approved amendment edits the criteria, those whose text did not change keep their ticks; new or reworded ones start unmet.
 - Progress shows on each node card (`☑ 1/2`) and in `trace nodes`.
 
+### Notifications
+
+While the app is in the background it shows a desktop notification when a **proposal needs your approval** and when the AI **tried to edit while waiting** for it (one alert per minute per session, so a retrying model does not flood you). Turn them off with the **notify** checkbox in the header. The first load never notifies about an old backlog. Clicking a desktop notification cannot reach the app on every platform, so the window opens the **Proposals** tab when you come back to it after an alert. The only permissions added are checking/asking for notification permission and sending one.
+
 ### Timeline
 
 The **Timeline** tab replays how the AI got there, oldest first: session start, each proposal (with the prompt), your approvals and rejections, node activations and completions, the edits themselves, criteria you marked, reviews, and hook failures. Click an entry to open its node; filter by session (your own acts, which belong to no session, stay when they concern what that session proposed or worked on). Events are stored in the `events` table of `.trace/graph.db` from now on; history from before this version has no events, only the edits.

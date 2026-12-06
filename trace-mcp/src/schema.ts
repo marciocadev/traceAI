@@ -230,6 +230,7 @@ export const EventKind = z.enum([
   "proposal_created",
   "proposal_approved",
   "proposal_rejected",
+  "edit_blocked",
   "node_activated",
   "node_status",
   "criterion_marked",

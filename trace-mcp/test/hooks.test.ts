@@ -70,6 +70,24 @@ describe("PreToolUse gate", () => {
     expect(read("src/a.ts")).toBe("export const a = 1;\n"); // tool never ran in the sim
   });
 
+  it("tells the app when the AI is stuck waiting for approval, once per minute per session", () => {
+    const blocked = () => repo.listEvents().filter((e) => e.kind === "edit_blocked");
+    tool("A", "Edit", "src/a.ts", () => write("src/a.ts", "x"));
+    expect(blocked()).toHaveLength(0); // nothing is waiting for the user: not their move
+    repo.createProposal({ prompt_text: "more", session_id: "A", new_nodes: [{ ref: "x", title: "X" }] });
+    tool("A", "Edit", "src/a.ts", () => write("src/a.ts", "x"));
+    tool("A", "Write", "src/a.ts", () => write("src/a.ts", "x")); // retry loop
+    expect(blocked()).toMatchObject([{ session_id: "A", detail: "src/a.ts" }]);
+    tool("B", "Edit", "src/b.ts", () => write("src/b.ts", "x")); // another session is not throttled by A
+    expect(blocked().map((e) => e.session_id)).toEqual(["A", "B"]);
+  });
+
+  it("recordBlocked logs again after the interval", () => {
+    expect(repo.recordBlocked("A", "x", 60_000)).toBe(true);
+    expect(repo.recordBlocked("A", "x", 60_000)).toBe(false);
+    expect(repo.recordBlocked("A", "x", 0)).toBe(true);
+  });
+
   it("allows once a node is active and emits no allow decision (permissions stay normal)", () => {
     repo.activate("A", "R1");
     const { pre } = tool("A", "Edit", "src/a.ts", () => write("src/a.ts", "export const a = 2;\n"));

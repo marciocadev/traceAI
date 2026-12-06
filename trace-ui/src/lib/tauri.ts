@@ -77,6 +77,16 @@ export const api = {
   reviewNode: (nodeId: string) => call({ op: "review_node", args: { nodeId } }),
   assignChange: (changeId: string, nodeId: string) => call({ op: "assign_change", args: { changeId, nodeId } }),
 
+  /** Desktop notification. Asks for permission once; returns false when it was not shown (demo, or denied). */
+  async notify(title: string, body: string): Promise<boolean> {
+    if (!isTauri()) return false;
+    const { isPermissionGranted, requestPermission, sendNotification } = await import("@tauri-apps/plugin-notification");
+    const granted = (await isPermissionGranted()) || (await requestPermission()) === "granted";
+    if (!granted) return false;
+    sendNotification({ title, body });
+    return true;
+  },
+
   /** Fires when the database changes on disk (the Rust side polls the SQLite files). */
   async onChanged(cb: () => void): Promise<UnlistenFn> {
     if (!isTauri()) return () => undefined;

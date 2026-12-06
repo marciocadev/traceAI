@@ -26,6 +26,7 @@ function eventText(e: GraphEvent): string {
     case "proposal_created": return `Proposed ${ref}${e.detail ? `: “${e.detail}”` : ""}`;
     case "proposal_approved": return `You approved ${ref}${e.detail ? ` (${e.detail})` : ""}`;
     case "proposal_rejected": return `You rejected ${ref}${e.detail ? ` (${e.detail})` : ""}`;
+    case "edit_blocked": return `Blocked from editing${e.detail ? ` ${e.detail}` : ""}: waiting for your approval`;
     case "node_activated": return `Started working on ${ref}`;
     case "node_status": return `Marked ${ref} ${e.detail === "done" ? "done" : (e.detail ?? "").replace("_", " ")}`;
     case "criterion_marked": return `You marked a criterion of ${ref} ${e.detail ?? ""}`.trim();
