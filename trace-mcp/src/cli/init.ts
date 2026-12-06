@@ -12,7 +12,9 @@ This project ties every code change to the requirement that justifies it. Rules:
 
 1. **Before editing any file**, break the user's request down by calling \`graph_create\` (the \`trace\` MCP server)
    (pass the literal prompt in \`prompt_text\`; one node per requirement, with \`depends_on\` and \`scope\`). If the
-   request changes something already agreed, use \`graph_amend\`.
+   request changes something already agreed, use \`graph_amend\`. Read the current graph first (\`graph_get\`): when new work
+   builds on or modifies an existing node (e.g. changes a handler another node created), list that node's id in
+   \`depends_on\`, or amend that node, so the graph shows the connection.
    \`scope\` lists, as globs, the files the node may touch (e.g. \`["src/auth/**", "test/auth/**"]\`). Editing
    outside it is flagged to the user (or blocked). If you need another file, activate the right node or propose
    widening the scope with \`graph_amend\` and wait for approval.

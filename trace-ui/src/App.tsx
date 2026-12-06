@@ -268,6 +268,7 @@ export function App() {
                 onSelect={select}
                 onApprove={(id, nodes, drop) => run(() => api.approve(id, nodes, drop))}
                 onReject={(id, nodes) => run(() => api.reject(id, nodes))}
+                onLink={(node, dep) => run(() => api.link(node, dep))}
               />
             )}
             {activeTab === "sessions" && <SessionsPanel index={index} onSelect={select} />}

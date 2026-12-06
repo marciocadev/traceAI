@@ -191,6 +191,13 @@ trace init --git-hook
 
 `trace report [--since <ref>]` prints Markdown for a PR description: each requirement with its criteria, review progress, commits and files; a section for changes **off the plan** (no requirement); and requirements with no code (a `done` node with no changes is flagged). With `--since`, only changes carried by commits after that ref are included, plus ones not committed yet.
 
+## Connected requirements
+
+A new request usually builds on what is already there: "persist the orders" changes the handler an earlier requirement created. Claude is told to read the graph first and put the existing node in `depends_on` (or amend it), so the new work hangs off what it changes instead of floating as an island. When that is missed:
+
+- **On the proposal**: a new node whose scope covers files an existing requirement already changed, with no dependency between them, is flagged (“⚠ touches files of R2 … but does not depend on it”) with a **Link to R2** button that adds the dependency before you approve. Claude sees the same warning in the `graph_create`/`graph_amend` result. From a script: the bridge op `link`.
+- **On the graph**: two requirements that changed the same file with no dependency path between them are joined by an amber dotted **same files** edge, so the relation shows even when nobody declared it.
+
 ## Acceptance criteria
 
 A node cannot reach `done` while any of its acceptance criteria is unmet. You choose the criteria when you approve (see above); after that, **Claude checks them itself**, without waiting for you:

@@ -32,7 +32,8 @@ type Request =
   | { op: "assign_change"; args: { changeId: string; nodeId: string; rationale?: string } }
   | { op: "criterion"; args: { nodeId: string; index: number; met: boolean } }
   | { op: "review"; args: { changeIds: string[]; reviewed: boolean } }
-  | { op: "review_node"; args: { nodeId: string } };
+  | { op: "review_node"; args: { nodeId: string } }
+  | { op: "link"; args: { nodeId: string; dependsOn: string } };
 
 async function call(request: Request): Promise<ExportedGraph> {
   if (!isTauri()) {
@@ -76,6 +77,8 @@ export const api = {
   setCriterion: (nodeId: string, index: number, met: boolean) => call({ op: "criterion", args: { nodeId, index, met } }),
   review: (changeIds: string[], reviewed: boolean) => call({ op: "review", args: { changeIds, reviewed } }),
   reviewNode: (nodeId: string) => call({ op: "review_node", args: { nodeId } }),
+  /** Before approving: makes a proposed node depend on an existing one. */
+  link: (nodeId: string, dependsOn: string) => call({ op: "link", args: { nodeId, dependsOn } }),
   assignChange: (changeId: string, nodeId: string) => call({ op: "assign_change", args: { changeId, nodeId } }),
 
   /** Saves the graph as a report where the user picks (the save dialog is opened by Rust). Returns the path, or null if cancelled. */

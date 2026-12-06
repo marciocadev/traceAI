@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { TraceError, unmetCriteria, type TraceRepo } from "../store/repo.js";
+import { fileOverlaps } from "../overlap.js";
 import { ModelSettableStatus, NodeStatus, ProposalInput, type GraphChange, type GraphNode } from "../schema.js";
 
 /** Used when the caller does not pass a session id (the MCP server cannot see Claude Code's). */
@@ -55,6 +56,24 @@ function summarizeChange(c: GraphChange, includePatch: boolean) {
   };
 }
 
+/**
+ * Adds to a new proposal's result the existing nodes its nodes would touch the files of without depending on them,
+ * so the AI can tell the user (who can link them in the app before approving).
+ */
+function withOverlaps(repo: TraceRepo, result: { proposal_id: string; node_ids: Record<string, string> }) {
+  const mine = new Set(Object.values(result.node_ids));
+  const g = repo.exportGraph();
+  const hits = fileOverlaps(g.nodes, g.changes).filter((o) => mine.has(o.to));
+  if (!hits.length) return result;
+  return {
+    ...result,
+    unlinked_overlaps: hits.map((o) => `${o.to} would change ${o.files.join(", ")}, already changed by ${o.from}, but does not depend on ${o.from}`),
+    note:
+      "If these new nodes build on or modify those existing ones, tell the user: they can link them in the Trace app before approving " +
+      "(next time, put the existing id in depends_on, or use graph_amend to change the existing node).",
+  };
+}
+
 export function registerTools(server: McpServer, repo: TraceRepo, criteriaVerifier: "ai" | "user" = "ai"): void {
   // One MCP process serves exactly one Claude Code session (and its subagents), so the first
   // explicit session id is bound to the process and used when later calls omit it.
@@ -76,7 +95,9 @@ export function registerTools(server: McpServer, repo: TraceRepo, criteriaVerifi
       description:
         "Decompose the user's request into a graph of requirement nodes BEFORE writing any code. " +
         "Pass the user's prompt verbatim in prompt_text. Each node needs a short title; list dependencies in " +
-        "depends_on using another node's `ref` (same call) or an existing node id (e.g. R3). Use kind=implicit for " +
+        "depends_on using another node's `ref` (same call) or an existing node id (e.g. R3). Read the graph first (graph_get): " +
+        "when the request builds on or changes something already in it, put that node's id in depends_on (or use graph_amend " +
+        "to change that node instead); never leave it as an unconnected island. Use kind=implicit for " +
         "things the request needs but does not say, and kind=constraint for non-functional limits. " +
         "Optionally give prompt_span=[start,end] character offsets of the phrase that justifies the node. " +
         "Give each node a `scope`: globs of the files it may touch (e.g. [\"src/auth/**\", \"test/auth/**\"]; a pattern " +
@@ -90,7 +111,7 @@ export function registerTools(server: McpServer, repo: TraceRepo, criteriaVerifi
       },
     },
     guard((a: { prompt_text: string; new_nodes: z.input<typeof proposalShape.new_nodes>; session_id?: string }) =>
-      repo.createProposal({ prompt_text: a.prompt_text, new_nodes: a.new_nodes, session_id: resolve(a.session_id) }),
+      withOverlaps(repo, repo.createProposal({ prompt_text: a.prompt_text, new_nodes: a.new_nodes, session_id: resolve(a.session_id) })),
     ),
   );
 
@@ -112,7 +133,7 @@ export function registerTools(server: McpServer, repo: TraceRepo, criteriaVerifi
       },
     },
     guard((a: Omit<z.input<typeof ProposalInput>, "session_id"> & { session_id?: string }) =>
-      repo.createProposal({ ...a, session_id: resolve(a.session_id) }),
+      withOverlaps(repo, repo.createProposal({ ...a, session_id: resolve(a.session_id) })),
     ),
   );
 
