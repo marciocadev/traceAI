@@ -1,5 +1,7 @@
 import { parseArgs } from "node:util";
 import { writeFileSync } from "node:fs";
+import { addTrailer, commitsSince, linkHead } from "../commits.js";
+import { buildReport } from "../report.js";
 import { NodeStatus } from "../schema.js";
 import { TraceError, type TraceRepo } from "../store/repo.js";
 
@@ -8,6 +10,8 @@ export interface CliIo {
   err: (s: string) => void;
   /** True when a human is at a terminal. Approving/rejecting requires it. */
   isTTY: boolean;
+  /** The project root (for git commands). Defaults to the current directory. */
+  projectDir?: string;
 }
 
 const HELP = `trace - requirement graph for AI-generated code
@@ -25,6 +29,9 @@ Usage: trace [--project <dir>] [--json] <command>
                                      List captured code changes
   review <Cn[,Cn...]> [--undo]       Mark changes as reviewed (or --undo)        (human, TTY only)
   review --node <Rn>                 Mark every change of a node as reviewed     (human, TTY only)
+  report [--since <ref>]             Markdown for a PR: requirements, their diffs, what was off the plan
+  trailer <msgfile> [source]         (git hook) add a Trace-Node trailer for the staged files
+  link-commit                        (git hook) record which commit carried each change
   accept <Rn> <i[,i...]> [--undo]    Mark acceptance criteria (1-based) as met   (human, TTY only)
   errors [--clear]                   Hook failures on record (--clear forgets them) (--clear: human, TTY only)
   sessions                           Sessions and the node each one is working on
@@ -66,6 +73,7 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
       out: { type: "string" },
       undo: { type: "boolean" },
       clear: { type: "boolean" },
+      since: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -209,6 +217,30 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
       if (ignored.length) {
         io.out(`(${ignored.length} file(s) ignored by the config: ${ignored.join(", ")}. See "ignore" in .trace/config.json)\n`);
       }
+      return 0;
+    }
+
+    case "report": {
+      const dir = io.projectDir ?? process.cwd();
+      let commits: Set<string> | undefined;
+      if (values.since) {
+        const list = commitsSince(dir, values.since);
+        if (list === null) throw new UsageError(`'${values.since}' is not a git revision in this project`);
+        commits = new Set(list);
+      }
+      io.out(buildReport(repo.exportGraph(), { commits, since: values.since }) + "\n");
+      return 0;
+    }
+
+    case "trailer": {
+      if (!rest[0]) throw new UsageError("'trailer' needs the commit message file");
+      if (rest[1] !== "merge") addTrailer(repo, io.projectDir ?? process.cwd(), rest[0]);
+      return 0;
+    }
+
+    case "link-commit": {
+      const { sha, linked } = linkHead(repo, io.projectDir ?? process.cwd());
+      io.out(sha ? `${linked} change(s) linked to ${sha.slice(0, 7)}.\n` : "No commit to link.\n");
       return 0;
     }
 
