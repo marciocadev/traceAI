@@ -20,9 +20,9 @@ function OrphanNode({ data, selected }: NodeProps<OrphanFlowNode>) {
         dimmed && "opacity-30",
       )}
     >
-      <p className="text-sm font-semibold">{clean ? "✓ Nada fora do combinado" : `⚠ Sem requisito (${stats.changes})`}</p>
+      <p className="text-sm font-semibold">{clean ? "✓ Nothing off the plan" : `⚠ No requirement (${stats.changes})`}</p>
       <p className="mt-1 text-xs leading-snug opacity-80">
-        {clean ? "Toda mudança está ligada a um nó." : `${stats.files} arquivo(s) · +${stats.added} −${stats.removed}. A IA fez algo que não foi pedido?`}
+        {clean ? "Every change is tied to a node." : `${stats.files} file(s) · +${stats.added} −${stats.removed}. Did the AI do something nobody asked for?`}
       </p>
     </div>
   );

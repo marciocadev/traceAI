@@ -13,14 +13,14 @@ npm run tauri dev                     # desktop app
 npm run dev                           # browser, read-only demo data (http://localhost:1420)
 ```
 
-Then "Abrir projeto…" and pick a folder that contains `.trace/graph.db` (run `trace init` there and start a
+Then "Open project…" and pick a folder that contains `.trace/graph.db` (run `trace init` there and start a
 Claude Code session). Needs `node` on PATH (override with `TRACE_NODE`); `TRACE_MCP_DIST` overrides the
 location of `trace-mcp/dist`.
 
 ## How it works
 
 - Rust (`src-tauri/src/lib.rs`) has three commands: `get_project`, `set_project`, `bridge`. `bridge` pipes one
-  JSON request (`export | approve | reject | assign_change`) to `node dist/cli/bridge.js` on stdin, so the UI
+  JSON request (`export | approve | reject | assign_change | change_content | review | review_node`) to `node dist/cli/bridge.js` on stdin, so the UI
   reuses `TraceRepo` and its approval rules instead of reimplementing them. No UI value reaches a shell.
 - A thread polls `.trace/graph.db` and `graph.db-wal` and emits `trace-changed`; the UI refetches (debounced).
 - `src/lib/types.ts` re-exports the zod schema from `trace-mcp/src/schema.ts`, so bridge responses are validated

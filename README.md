@@ -1,0 +1,180 @@
+# traceAI
+
+Traceability between **what you asked for** and **the code the AI generated**, integrated with Claude Code.
+
+When you delegate code to an AI, two questions get hard: *"was this asked for?"* and *"what haven't I looked at yet?"*. traceAI answers both. Every request becomes a **requirement** in a graph, every Claude Code edit is tied to the requirement that justifies it, and anything with no requirement shows up in red: the AI did something you did not ask for.
+
+## How it works
+
+```
+ your request ──► Claude proposes requirements ──► you approve ──► Claude edits code
+                  (graph_create / graph_amend)      (human only)          │
+                                                                          ▼
+ desktop app ◄── graph + diffs + full code ◄── hooks record every edit
+ (graph, diff, Monaco,                          on the active requirement
+  review, proposals)
+```
+
+1. **MCP server** (`trace-mcp`): keeps the requirement graph (nodes with id, title, description, acceptance criteria, dependencies and file scope) in a per-project SQLite database at `.trace/graph.db`.
+2. **Approval gate**: Claude *proposes* nodes; nothing counts until **you** approve. The model can never approve, reject or mark a review (there is no tool for it, the commands require a terminal, and the hooks block the shell shortcut).
+3. **Claude Code hooks**: without an approved, active node, `Edit`/`Write` are denied. Every allowed edit is stored with its diff and the full file contents (before and after), tied to the active node. Changes made through the shell are detected at the end of the turn and recorded as "no requirement".
+4. **Desktop app** (`trace-ui`, Tauri + React + React Flow): the graph, each node's diff, a Monaco viewer with the whole file, the proposals waiting for approval, and the changes with no requirement.
+
+It also supports **several Claude Code sessions** at once in the same project; each one has its own active node.
+
+## Requirements
+
+- Node.js **22.5 or newer** (uses the built-in `node:sqlite`)
+- Claude Code
+- For the desktop app: Rust and the Tauri 2 dependencies (on Linux/WSL: `libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev`)
+
+## Installation
+
+```bash
+git clone https://github.com/marciocadev/traceAI.git
+cd traceAI/trace-mcp
+npm install
+npm run build          # produces dist/ (server, hooks and CLI)
+
+cd ../trace-ui
+npm install
+```
+
+Optional: put the `trace` command on your PATH with `npm link` inside `trace-mcp`. Without it, use `node /path/to/traceAI/trace-mcp/dist/cli/main.js` wherever the examples say `trace`.
+
+## Using it on a project
+
+### 1. Wire the project
+
+From the root of the project you want to track:
+
+```bash
+trace init
+```
+
+It is safe to repeat and only touches what belongs to it: it merges the hooks into `.claude/settings.json`, registers the server in `.mcp.json`, writes the rules block into `CLAUDE.md` (between `<!-- trace:begin -->` and `<!-- trace:end -->`) and adds `.trace/` to `.gitignore`. Run it again after updating traceAI to pick up new rules.
+
+Without `npm link`, run `node /path/to/traceAI/trace-mcp/dist/cli/main.js init`.
+
+> The paths written to `.claude/settings.json` and `.mcp.json` are **absolute** and point at traceAI's `dist/` on your machine, so those two files are specific to your environment and you may not want to commit them. The hooks and the server run from `dist/`: after changing `trace-mcp` code, run `npm run build` again.
+
+### 2. Ask Claude Code for something
+
+```bash
+cd ~/my-project
+claude
+```
+
+The first time, Claude Code asks you to approve the `trace` MCP server listed in `.mcp.json`; accept it. If the session was already open during `init`, restart it.
+
+Ask for something as usual (for example, "create a login endpoint with JWT"). The flow is:
+
+1. Claude proposes the requirements with `graph_create`; the proposal stays pending.
+2. It tries to edit code and is **denied**, with a message saying approval is missing. That is expected.
+
+### 3. Approve the proposal
+
+In a terminal of **your own** (not Claude's):
+
+```bash
+trace proposals                   # what is waiting
+trace show PR1                    # request, nodes and proposed changes
+trace approve PR1                 # approve everything
+trace approve PR1 --nodes R1,R3   # or only some nodes
+trace reject PR1
+```
+
+Or approve from the desktop app, in the **Proposals** tab.
+
+`approve` requires an interactive terminal; if Claude tries to run it through the shell, the hook blocks it. After approval, Claude activates the node (`node_activate`), edits, and every edit is recorded against it.
+
+### 4. Follow along and review
+
+```bash
+trace nodes                      # requirements and status
+trace changes --node R2 --patch  # what R2 generated
+trace changes --unattributed     # what nobody asked for
+trace sessions                   # who is working on what
+trace review C1,C2               # mark diffs as reviewed (--undo reverts)
+trace review --node R2           # mark everything of the node
+trace export --out graph.json    # the full graph as JSON
+```
+
+Every command accepts `--json` and `--project <dir>`.
+
+### 5. Open the app
+
+```bash
+cd trace-ui
+npm run tauri dev      # desktop app
+npm run dev            # browser only, with demo data (read-only)
+```
+
+Under "Open project…" choose a folder that has `.trace/graph.db`; it only exists after the first Claude Code session with the server on. The app needs `node` on the PATH and `trace-mcp` already built, and it refreshes by itself when the database changes.
+
+In the app you can:
+
+- see the requirement graph and click a node to read the prompt that originated it and the diffs it generated;
+- open any change in **Monaco** (whole file, side by side or inline);
+- approve or reject proposals, including only some of the nodes;
+- **mark diffs as reviewed** and highlight what is still left to look at;
+- assign a change that has no owner to a requirement.
+
+## Troubleshooting
+
+- **Claude never proposes requirements:** check that the `trace` server shows up in `/mcp` inside Claude Code and that the `CLAUDE.md` block was written (run `trace init` again).
+- **Every edit is denied:** the proposal still needs approving or the node needs activating. The denial message says which.
+- **The hooks seem not to run:** check that `trace-mcp/dist/` exists (`npm run build`) and that `.claude/settings.json` points at the right path. Remember the hooks fail open: if they break, the edit goes through unrecorded.
+- **The app will not open the project:** the folder needs `.trace/graph.db`, and `node` must be on the PATH (`TRACE_NODE` changes the executable; `TRACE_MCP_DIST` changes the location of `dist/`).
+- **You want to block out-of-scope edits instead of only warning:** see the next section.
+
+## File scope per requirement
+
+Each node can declare a `scope`, a list of globs (`["src/auth/**", "test/auth/**"]`). Editing outside it is flagged ("out of scope") or blocked. An empty scope means no restriction.
+
+- `*.md` (no slash) matches the file name at any depth; `src/**` (with a slash) starts at the project root; `**` crosses directories; `{a,b}` gives alternatives; a trailing slash covers the whole directory.
+- Default mode: **warn** (the edit goes through and is flagged). To **block**, create `.trace/config.json`:
+
+  ```json
+  { "scopeMode": "block" }
+  ```
+
+  or use `TRACE_SCOPE_MODE=block` (the environment variable wins over the file).
+
+## MCP tools Claude gets
+
+| Tool | Purpose |
+| --- | --- |
+| `graph_create` | proposes the requirements of a request (pending until you approve) |
+| `graph_amend` | proposes changing, dropping or widening the scope of existing nodes |
+| `node_activate` | declares which approved node it is working on |
+| `node_set_status` | marks `in_progress` or `done` |
+| `change_annotate` | assigns a change to a node, with a rationale |
+| `graph_get`, `changes_list` | read the graph and the changes |
+
+There is no tool to approve, reject or review: that is yours alone.
+
+## Repository layout
+
+```
+trace-mcp/   MCP server, `trace` CLI, hooks and the bridge the app uses (TypeScript)
+trace-ui/    Tauri 2 desktop app + React + React Flow + Monaco (see trace-ui/README.md)
+```
+
+## Development
+
+```bash
+cd trace-mcp && npm run typecheck && npm test
+cd trace-ui  && npm run typecheck && npm test
+```
+
+After touching `trace-mcp`, run `npm run build` there: the app and the hooks use `dist/`.
+
+## Known limits
+
+- The hooks **never block your work** if they fail (they fail open): an internal error lets the edit through.
+- With several sessions editing at once, detection of shell-made changes can misattribute; edits through `Edit`/`Write` are always exact.
+- Sensitive content (keys, credentials), binary files and files over 2 MB do not have their text stored, only the record of the change.
+- The app bundle is large because of the Monaco editor.
+
+What is planned lives in the [issues](https://github.com/marciocadev/traceAI/issues).

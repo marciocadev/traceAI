@@ -56,10 +56,10 @@ fn get_project(state: State<'_, AppState>) -> Option<String> {
 fn set_project(app: AppHandle, state: State<'_, AppState>, dir: String) -> Result<String, Error> {
     let dir = PathBuf::from(&dir)
         .canonicalize()
-        .map_err(|e| Error::Msg(format!("Pasta inválida: {e}")))?;
+        .map_err(|e| Error::Msg(format!("Invalid folder: {e}")))?;
     if !db_path(&dir).is_file() {
         return Err(Error::Msg(format!(
-            "Sem banco do trace em {}. Rode `trace init` no projeto e inicie uma sessão do Claude Code.",
+            "No trace database in {}. Run `trace init` in the project and start a Claude Code session.",
             dir.display()
         )));
     }
@@ -94,7 +94,7 @@ fn start_watcher(app: AppHandle, project: PathBuf, gen: Arc<AtomicU64>) {
 async fn bridge(state: State<'_, AppState>, request: Value) -> Result<Value, Error> {
     let op = request.get("op").and_then(Value::as_str).unwrap_or_default();
     if !ALLOWED_OPS.contains(&op) {
-        return Err(Error::Msg(format!("Operação não permitida: {op:?}")));
+        return Err(Error::Msg(format!("Operation not allowed: {op:?}")));
     }
     let project = state
         .project
@@ -105,7 +105,7 @@ async fn bridge(state: State<'_, AppState>, request: Value) -> Result<Value, Err
     let script = trace_dist().join("cli").join("bridge.js");
     if !script.is_file() {
         return Err(Error::Msg(format!(
-            "bridge.js não encontrado em {}. Rode `npm run build` em trace-mcp ou defina TRACE_MCP_DIST.",
+            "bridge.js not found in {}. Run `npm run build` in trace-mcp or set TRACE_MCP_DIST.",
             script.display()
         )));
     }
@@ -126,13 +126,13 @@ async fn bridge(state: State<'_, AppState>, request: Value) -> Result<Value, Err
             cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         }
         let mut child = cmd.spawn().map_err(|e| {
-            Error::Msg(format!("Não consegui executar `{node}` ({e}). Instale o Node ou defina TRACE_NODE."))
+            Error::Msg(format!("Could not run `{node}` ({e}). Install Node or set TRACE_NODE."))
         })?;
         child.stdin.take().expect("piped stdin").write_all(&payload)?;
         let out = child.wait_with_output()?;
         if out.stdout.is_empty() {
             return Err(Error::Msg(format!(
-                "bridge sem resposta: {}",
+                "no response from bridge: {}",
                 String::from_utf8_lossy(&out.stderr).trim()
             )));
         }

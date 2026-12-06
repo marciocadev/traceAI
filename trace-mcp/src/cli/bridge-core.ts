@@ -49,7 +49,7 @@ export function runBridge(repo: TraceRepo, raw: unknown): BridgeResponse {
         repo.reviewNode(req.args.nodeId);
         break;
       case "assign_change":
-        repo.annotateChange(req.args.changeId, req.args.nodeId, req.args.rationale ?? "Atribuído manualmente pelo usuário");
+        repo.annotateChange(req.args.changeId, req.args.nodeId, req.args.rationale ?? "Assigned manually by the user");
         break;
     }
     return { ok: true, data: repo.exportGraph() };

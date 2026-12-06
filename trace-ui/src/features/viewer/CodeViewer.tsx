@@ -32,9 +32,9 @@ const useDarkTheme = () =>
   );
 
 const SKIP_REASON = {
-  binary: "arquivo binário",
-  too_large: "arquivo grande demais (mais de 2 MB)",
-  sensitive: "arquivo sensível (credenciais ou chaves): o conteúdo nunca é guardado",
+  binary: "binary file",
+  too_large: "file too large (over 2 MB)",
+  sensitive: "sensitive file (credentials or keys): the content is never stored",
 } as const;
 
 export default function CodeViewer({ title, changes, allChanges, initialChangeId, loadContents, onReview, onClose }: CodeViewerProps) {
@@ -80,14 +80,14 @@ export default function CodeViewer({ title, changes, allChanges, initialChangeId
   const isReviewed = useCallback((i: ViewItem) => i.allIds.every((id) => byId.get(id)?.reviewed_at), [byId]);
 
   const label = useCallback((i: ViewItem) => {
-    if (i.kind === "accumulated") return `Tudo neste arquivo (${i.count} mudanças)`;
+    if (i.kind === "accumulated") return `Everything in this file (${i.count} changes)`;
     const c = byId.get(i.key)!;
     const { added, removed } = countDiff(c.patch);
     return `${c.id} · +${added} −${removed} · ${timeAgo(c.ts)}`;
   }, [byId]);
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={`Código: ${title}`} className="fixed inset-0 z-50 flex flex-col bg-white dark:bg-zinc-950">
+    <div role="dialog" aria-modal="true" aria-label={`Code: ${title}`} className="fixed inset-0 z-50 flex flex-col bg-white dark:bg-zinc-950">
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-zinc-200 px-4 dark:border-zinc-800">
         <h2 className="truncate text-sm font-semibold">{title}</h2>
         {item && <span className="truncate font-mono text-xs text-zinc-500" title={item.file}>{item.file}</span>}
@@ -96,17 +96,17 @@ export default function CodeViewer({ title, changes, allChanges, initialChangeId
             <ReviewButton
               key={item.key}
               reviewed={!!isReviewed(item)}
-              labelOn={item.kind === "accumulated" ? `Marcar ${item.count} como revisados` : "Marcar como revisado"}
+              labelOn={item.kind === "accumulated" ? `Mark ${item.count} as reviewed` : "Mark as reviewed"}
               onToggle={() => onReview(item.allIds, !isReviewed(item))}
             />
           )}
-          <Button onClick={() => setInline((v) => !v)} className="py-1 text-xs">{inline ? "Lado a lado" : "Em linha"}</Button>
-          <Button ref={closeRef} onClick={onClose} className="py-1 text-xs" aria-label="Fechar visualizador">Fechar (Esc)</Button>
+          <Button onClick={() => setInline((v) => !v)} className="py-1 text-xs">{inline ? "Side by side" : "Inline"}</Button>
+          <Button ref={closeRef} onClick={onClose} className="py-1 text-xs" aria-label="Close viewer">Close (Esc)</Button>
         </div>
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <nav aria-label="Mudanças" className="w-72 shrink-0 overflow-y-auto border-r border-zinc-200 p-2 text-xs dark:border-zinc-800">
+        <nav aria-label="Changes" className="w-72 shrink-0 overflow-y-auto border-r border-zinc-200 p-2 text-xs dark:border-zinc-800">
           {groups.map((g) => (
             <div key={g.file} className="mb-3">
               <p className="truncate px-2 py-1 font-mono font-semibold text-zinc-600 dark:text-zinc-300" title={g.file}>{g.file}</p>
@@ -122,9 +122,9 @@ export default function CodeViewer({ title, changes, allChanges, initialChangeId
                     !i.available && "opacity-60",
                   )}
                 >
-                  {isReviewed(i) && <span className="mr-1 text-emerald-600 dark:text-emerald-400" title="Revisado">✓</span>}
+                  {isReviewed(i) && <span className="mr-1 text-emerald-600 dark:text-emerald-400" title="Reviewed">✓</span>}
                   {label(i)}
-                  {!i.available && <span className="ml-1" title="Conteúdo completo não guardado">·</span>}
+                  {!i.available && <span className="ml-1" title="Full content not stored">·</span>}
                 </button>
               ))}
             </div>
@@ -134,7 +134,7 @@ export default function CodeViewer({ title, changes, allChanges, initialChangeId
         <section className="flex min-w-0 flex-1 flex-col">
           {item?.interleaved && (
             <p className="border-b border-amber-300 bg-amber-50 px-4 py-1.5 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-400/10 dark:text-amber-200">
-              Outras mudanças (de outros requisitos) caíram neste arquivo entre a primeira e a última deste nó; o diff abaixo as inclui.
+              Other changes (from other requirements) landed in this file between this node's first and last edit; the diff below includes them.
             </p>
           )}
           {single?.rationale && <p className="border-b border-zinc-200 px-4 py-1.5 text-xs text-zinc-600 dark:border-zinc-800 dark:text-zinc-300">“{single.rationale}”</p>}
@@ -142,13 +142,13 @@ export default function CodeViewer({ title, changes, allChanges, initialChangeId
 
           <div className="min-h-0 flex-1">
             {!item ? (
-              <p className="p-6 text-sm text-zinc-500">Nada para mostrar.</p>
+              <p className="p-6 text-sm text-zinc-500">Nothing to show.</p>
             ) : !item.available ? (
               <div className="space-y-3 overflow-auto p-4">
                 <p className="text-sm text-zinc-600 dark:text-zinc-300">
-                  O arquivo completo não está disponível
-                  {single?.content_skipped ? `: ${SKIP_REASON[single.content_skipped]}` : " (mudança anterior ao armazenamento de conteúdo, ou registrada sem snapshot)"}.
-                  {single ? " Veja o patch registrado:" : ""}
+                  The full file is not available
+                  {single?.content_skipped ? `: ${SKIP_REASON[single.content_skipped]}` : " (the change predates content storage, or was recorded without a snapshot)"}.
+                  {single ? " Here is the recorded patch:" : ""}
                 </p>
                 {single && <DiffView patch={single.patch} />}
               </div>

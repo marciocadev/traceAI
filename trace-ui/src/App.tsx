@@ -41,7 +41,7 @@ export function App() {
     const id = demoParams?.get("viewer"); // demo mode only: ?viewer=C3 opens the code viewer on that change
     const change = id ? demoGraph.changes.find((c) => c.id === id) : undefined;
     return change
-      ? { title: change.node_id ?? "Mudanças sem requisito", initialChangeId: change.id, changeIds: demoGraph.changes.filter((c) => c.node_id === change.node_id).map((c) => c.id) }
+      ? { title: change.node_id ?? "Changes with no requirement", initialChangeId: change.id, changeIds: demoGraph.changes.filter((c) => c.node_id === change.node_id).map((c) => c.id) }
       : null;
   });
   const openViewer = useCallback(
@@ -72,7 +72,7 @@ export function App() {
   const reviewMany = useCallback((ids: string[], reviewed: boolean) => run(() => api.review(ids, reviewed)), [run]);
   const reviewNode = useCallback((nodeId: string) => run(() => api.reviewNode(nodeId)), [run]);
 
-  if (loading) return <Shell><p className="m-auto text-sm text-zinc-500">Carregando…</p></Shell>;
+  if (loading) return <Shell><p className="m-auto text-sm text-zinc-500">Loading…</p></Shell>;
 
   if (!project || !index) {
     return (
@@ -80,13 +80,13 @@ export function App() {
         <div className="m-auto max-w-md space-y-4 p-6 text-center">
           <h1 className="text-2xl font-semibold">Trace</h1>
           <p className="text-sm text-zinc-600 dark:text-zinc-300">
-            Veja o que você pediu, o que a IA gerou para cada pedido e o que ela fez sem você pedir.
+            See what you asked for, what the AI generated for each request, and what it did without being asked.
           </p>
           {(projectError || error) && <ErrorNote>{projectError ?? error}</ErrorNote>}
-          {project && !index && !error && <p className="text-sm text-zinc-500">Lendo o grafo…</p>}
-          <Button tone="approve" onClick={pick}>Abrir projeto…</Button>
+          {project && !index && !error && <p className="text-sm text-zinc-500">Reading the graph…</p>}
+          <Button tone="approve" onClick={pick}>Open project…</Button>
           <p className="text-xs text-zinc-500">
-            A pasta precisa ter <code className="font-mono">.trace/graph.db</code>: rode <code className="font-mono">trace init</code> no projeto e inicie uma sessão do Claude Code.
+            The folder must have <code className="font-mono">.trace/graph.db</code>: run <code className="font-mono">trace init</code> in the project and start a Claude Code session.
           </p>
         </div>
       </Shell>
@@ -103,32 +103,32 @@ export function App() {
       <header className="flex h-12 shrink-0 items-center gap-4 border-b border-zinc-200 bg-white px-4 dark:border-zinc-800 dark:bg-zinc-900">
         <h1 className="text-sm font-bold tracking-wide">Trace</h1>
         <span className="truncate text-sm text-zinc-600 dark:text-zinc-300" title={project}>{basename(project)}</span>
-        {api.isDemo() && <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800 dark:bg-amber-400/15 dark:text-amber-300">demonstração · somente leitura</span>}
+        {api.isDemo() && <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] text-amber-800 dark:bg-amber-400/15 dark:text-amber-300">demo · read-only</span>}
         <div className="ml-auto flex items-center gap-3 text-xs text-zinc-600 dark:text-zinc-300">
-          <span>{counts.total} requisitos</span>
-          <span>{counts.inProgress} em andamento</span>
-          <span>{counts.done} concluídos</span>
+          <span>{counts.total} requirements</span>
+          <span>{counts.inProgress} in progress</span>
+          <span>{counts.done} done</span>
           <button
             type="button"
             onClick={() => select(ORPHAN_ID)}
             className={cx("rounded-full px-2 py-0.5 font-medium", counts.orphans ? "bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300")}
           >
-            {counts.orphans ? `⚠ ${counts.orphans} sem requisito` : "✓ nada sem requisito"}
+            {counts.orphans ? `⚠ ${counts.orphans} with no requirement` : "✓ nothing without a requirement"}
           </button>
           {counts.changes > 0 && (
             <span
               className={cx("rounded-full px-2 py-0.5 font-medium", counts.unreviewed ? "bg-sky-100 text-sky-800 dark:bg-sky-400/15 dark:text-sky-300" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300")}
-              title="Diffs que você ainda não marcou como revisados"
+              title="Diffs you have not marked as reviewed yet"
             >
-              {counts.unreviewed ? `${counts.unreviewed} de ${counts.changes} a revisar` : "✓ tudo revisado"}
+              {counts.unreviewed ? `${counts.unreviewed} of ${counts.changes} to review` : "✓ all reviewed"}
             </span>
           )}
           {counts.outOfScope > 0 && (
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-400/15 dark:text-amber-300" title="Mudanças fora do escopo declarado do nó">
-              ⚠ {counts.outOfScope} fora do escopo
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-400/15 dark:text-amber-300" title="Changes outside the node's declared scope">
+              ⚠ {counts.outOfScope} out of scope
             </span>
           )}
-          {!api.isDemo() && <Button onClick={pick} className="py-1 text-xs">Trocar projeto…</Button>}
+          {!api.isDemo() && <Button onClick={pick} className="py-1 text-xs">Change project…</Button>}
         </div>
       </header>
 
@@ -144,9 +144,9 @@ export function App() {
         <aside className="flex w-[460px] shrink-0 flex-col border-l border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
           <nav className="flex border-b border-zinc-200 text-sm dark:border-zinc-800" role="tablist">
             {([
-              ["detail", "Detalhe"],
-              ["proposals", "Propostas"],
-              ["sessions", "Sessões"],
+              ["detail", "Detail"],
+              ["proposals", "Proposals"],
+              ["sessions", "Sessions"],
             ] as const).map(([id, label]) => (
               <button
                 key={id}
@@ -170,7 +170,7 @@ export function App() {
               ) : selectedNode ? (
                 <NodeDetail node={selectedNode} index={index} onSelect={select} onGoProposals={() => setTab("proposals")} onOpenViewer={openViewer} onReview={reviewChange} onReviewNode={reviewNode} />
               ) : (
-                <Empty>Clique num requisito do grafo para ver o que ele pediu e o diff que gerou.</Empty>
+                <Empty>Click a requirement in the graph to see what it asked for and the diff it generated.</Empty>
               ))}
             {tab === "proposals" && (
               <ProposalsPanel
@@ -186,7 +186,7 @@ export function App() {
       </div>
 
       {viewer && (
-        <Suspense fallback={<div className="fixed inset-0 z-50 grid place-items-center bg-white/80 text-sm dark:bg-zinc-950/80">Carregando editor…</div>}>
+        <Suspense fallback={<div className="fixed inset-0 z-50 grid place-items-center bg-white/80 text-sm dark:bg-zinc-950/80">Loading editor…</div>}>
           <CodeViewer
             title={viewer.title}
             changes={viewer.changeIds.flatMap((id) => index.changeById.get(id) ?? [])}

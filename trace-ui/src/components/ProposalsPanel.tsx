@@ -20,19 +20,19 @@ function RevisionBody({ rev, index }: { rev: GraphRevision; index: GraphIndex })
   if (rev.action === "drop") {
     return (
       <p className="text-xs text-zinc-600 dark:text-zinc-300">
-        <b className="text-rose-600 dark:text-rose-300">Remover</b> “{cur?.title}”{rev.reason ? ` — ${rev.reason}` : ""}
-        {rev.superseded_by && <> · substituído por <span className="font-mono">{rev.superseded_by}</span></>}
+        <b className="text-rose-600 dark:text-rose-300">Remove</b> “{cur?.title}”{rev.reason ? ` — ${rev.reason}` : ""}
+        {rev.superseded_by && <> · superseded by <span className="font-mono">{rev.superseded_by}</span></>}
       </p>
     );
   }
   return (
     <div className="space-y-0.5 text-xs text-zinc-600 dark:text-zinc-300">
-      <b className="text-sky-700 dark:text-sky-300">Alterar</b> “{cur?.title}”
-      {rev.title !== null && <p>título: <s className="opacity-60">{cur?.title}</s> → {rev.title}</p>}
-      {rev.description !== null && <p>descrição: <s className="opacity-60">{cur?.description || "(vazia)"}</s> → {rev.description}</p>}
-      {rev.acceptance && <p>critérios: {rev.acceptance.join("; ") || "(nenhum)"}</p>}
-      {rev.depends_on && <p>depende de: [{cur?.depends_on.join(", ")}] → [{rev.depends_on.join(", ")}]</p>}
-      {rev.scope && <p>escopo: [{cur?.scope.join(", ") || "livre"}] → [{rev.scope.join(", ") || "livre"}]</p>}
+      <b className="text-sky-700 dark:text-sky-300">Update</b> “{cur?.title}”
+      {rev.title !== null && <p>title: <s className="opacity-60">{cur?.title}</s> → {rev.title}</p>}
+      {rev.description !== null && <p>description: <s className="opacity-60">{cur?.description || "(empty)"}</s> → {rev.description}</p>}
+      {rev.acceptance && <p>criteria: {rev.acceptance.join("; ") || "(none)"}</p>}
+      {rev.depends_on && <p>depends on: [{cur?.depends_on.join(", ")}] → [{rev.depends_on.join(", ")}]</p>}
+      {rev.scope && <p>scope: [{cur?.scope.join(", ") || "free"}] → [{rev.scope.join(", ") || "free"}]</p>}
     </div>
   );
 }
@@ -64,14 +64,14 @@ function ProposalCard({ proposal, index, onSelect, onApprove, onReject }: CardPr
   };
 
   const Check = ({ id }: { id: string }) => (
-    <input type="checkbox" checked={!off.has(id)} onChange={() => toggle(id)} aria-label={`Selecionar ${id}`} className="mt-1" />
+    <input type="checkbox" checked={!off.has(id)} onChange={() => toggle(id)} aria-label={`Select ${id}`} className="mt-1" />
   );
 
   return (
     <article className="space-y-3 rounded-xl border border-amber-300 bg-white p-3 dark:border-amber-500/40 dark:bg-zinc-900">
       <header className="flex items-center justify-between text-xs text-zinc-500">
         <span><span className="font-mono font-bold text-zinc-800 dark:text-zinc-100">{proposal.id}</span> · {timeAgo(proposal.created_at)}</span>
-        <span className="font-mono" title="Sessão que propôs">{prompt?.session_id.slice(0, 12)}</span>
+        <span className="font-mono" title="Session that proposed it">{prompt?.session_id.slice(0, 12)}</span>
       </header>
       <PromptQuote prompt={prompt} span={null} />
 
@@ -88,16 +88,16 @@ function ProposalCard({ proposal, index, onSelect, onApprove, onReject }: CardPr
               {n.description && <p className="text-xs text-zinc-600 dark:text-zinc-300">{n.description}</p>}
               {n.acceptance.map((a, i) => <p key={i} className="text-xs text-zinc-500">✓ {a}</p>)}
               <p className="text-xs text-zinc-500">
-                escopo:{" "}
+                scope:{" "}
                 {n.scope.length === 0 ? (
-                  <span className="text-amber-700 dark:text-amber-300" title="Sem escopo, nada impede o nó de tocar em qualquer arquivo">livre (sem restrição)</span>
+                  <span className="text-amber-700 dark:text-amber-300" title="With no scope, nothing stops the node from touching any file">free (no restriction)</span>
                 ) : (
                   n.scope.map((g) => <code key={g} className="mr-1 rounded bg-zinc-200 px-1 font-mono dark:bg-zinc-700">{g}</code>)
                 )}
               </p>
               {n.depends_on.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1 text-xs text-zinc-500">
-                  depende de {n.depends_on.map((d) => <NodeChip key={d} id={d} node={index.nodeById.get(d)} onClick={onSelect} />)}
+                  depends on {n.depends_on.map((d) => <NodeChip key={d} id={d} node={index.nodeById.get(d)} onClick={onSelect} />)}
                 </div>
               )}
             </div>
@@ -117,11 +117,11 @@ function ProposalCard({ proposal, index, onSelect, onApprove, onReject }: CardPr
       {error && <ErrorNote>{error}</ErrorNote>}
 
       <footer className="flex items-center justify-between gap-2">
-        <span className="text-xs text-zinc-500">{chosen.length} de {items.length} selecionado(s)</span>
+        <span className="text-xs text-zinc-500">{chosen.length} of {items.length} selected</span>
         <div className="flex gap-2">
-          <Button tone="reject" disabled={busy || chosen.length === 0} onClick={() => decide(onReject)}>Rejeitar</Button>
+          <Button tone="reject" disabled={busy || chosen.length === 0} onClick={() => decide(onReject)}>Reject</Button>
           <Button tone="approve" disabled={busy || chosen.length === 0} onClick={() => decide(onApprove)}>
-            Aprovar{all ? " tudo" : ` (${chosen.length})`}
+            Approve{all ? " all" : ` (${chosen.length})`}
           </Button>
         </div>
       </footer>
@@ -134,10 +134,10 @@ export function ProposalsPanel(props: Omit<CardProps, "proposal">) {
   return (
     <div className="space-y-3">
       <p className="text-xs text-zinc-500 dark:text-zinc-400">
-        Aprovar libera a IA para escrever código nestes requisitos. Dependências precisam estar aprovadas antes ou junto.
+        Approving lets the AI write code for these requirements. Dependencies must be approved first or together.
       </p>
       {pendingProposals.length === 0 ? (
-        <Empty>Nenhuma proposta aguardando aprovação.</Empty>
+        <Empty>No proposals waiting for approval.</Empty>
       ) : (
         pendingProposals.map((p) => <ProposalCard key={p.id} proposal={p} {...props} />)
       )}
