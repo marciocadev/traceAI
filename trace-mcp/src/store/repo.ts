@@ -767,6 +767,25 @@ export class TraceRepo {
     return out;
   }
 
+  // ------------------------------------------------------------------ ignored files
+
+  /** Notes that the reconciliation skipped `file` for `sessionId` (idempotent; refreshes the timestamp). */
+  recordIgnored(sessionId: string, file: string): void {
+    this.run(
+      "INSERT INTO ignored_files (session_id, file, ts) VALUES (?, ?, ?) ON CONFLICT(session_id, file) DO UPDATE SET ts = excluded.ts",
+      sessionId, file, this.now(),
+    );
+  }
+
+  /** Distinct files skipped by the ignore config, newest first. */
+  listIgnored(): { file: string; session_id: string; ts: string }[] {
+    return this.all("SELECT file, session_id, ts FROM ignored_files ORDER BY ts DESC, file").map((r) => ({
+      file: r["file"] as string,
+      session_id: r["session_id"] as string,
+      ts: r["ts"] as string,
+    }));
+  }
+
   // ------------------------------------------------------------------ review
 
   /**

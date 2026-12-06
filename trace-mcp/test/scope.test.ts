@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { matchesScope, validateGlob } from "../src/scope.js";
-import { loadConfig } from "../src/store/config.js";
+import { DEFAULT_IGNORE, loadConfig } from "../src/store/config.js";
 
 describe("matchesScope", () => {
   it("empty scope is unrestricted", () => {
@@ -78,7 +78,7 @@ describe("loadConfig", () => {
   };
 
   it("defaults to warn", () => {
-    expect(loadConfig(project(), {})).toEqual({ config: { scopeMode: "warn" }, warnings: [] });
+    expect(loadConfig(project(), {})).toEqual({ config: { scopeMode: "warn", ignore: [...DEFAULT_IGNORE] }, warnings: [] });
   });
 
   it("reads the file; the environment overrides it", () => {
@@ -93,5 +93,39 @@ describe("loadConfig", () => {
     expect(broken.warnings).toHaveLength(1);
     expect(loadConfig(project('{"scopeMode":"explode"}'), {}).warnings).toHaveLength(1);
     expect(loadConfig(project(), { TRACE_SCOPE_MODE: "nope" }).warnings[0]).toMatch(/TRACE_SCOPE_MODE/);
+  });
+});
+
+describe("loadConfig: ignore", () => {
+  let dir: string;
+  afterEach(() => dir && rmSync(dir, { recursive: true, force: true }));
+  const project = (config: string) => {
+    dir = mkdtempSync(join(tmpdir(), "trace-cfg-"));
+    mkdirSync(join(dir, ".trace"));
+    writeFileSync(join(dir, ".trace", "config.json"), config);
+    return dir;
+  };
+
+  it("adds the project's globs to the built-in lockfile list", () => {
+    const { config, warnings } = loadConfig(project('{"ignore":["dist/**"]}'), {});
+    expect(warnings).toEqual([]);
+    expect(config.ignore).toEqual([...DEFAULT_IGNORE, "dist/**"]);
+  });
+
+  it("ignoreDefaults:false keeps only the project's globs", () => {
+    expect(loadConfig(project('{"ignoreDefaults":false,"ignore":["dist/**"]}'), {}).config.ignore).toEqual(["dist/**"]);
+    expect(loadConfig(project('{"ignoreDefaults":false}'), {}).config.ignore).toEqual([]);
+  });
+
+  it("drops invalid globs with a warning but keeps the valid ones", () => {
+    const { config, warnings } = loadConfig(project('{"ignore":["/abs/**","ok/**","../up"]}'), {});
+    expect(config.ignore).toEqual([...DEFAULT_IGNORE, "ok/**"]);
+    expect(warnings).toHaveLength(2);
+  });
+
+  it("a wrongly typed ignore falls back to defaults and warns", () => {
+    const { config, warnings } = loadConfig(project('{"ignore":"dist"}'), {});
+    expect(config.ignore).toEqual([...DEFAULT_IGNORE]);
+    expect(warnings).toHaveLength(1);
   });
 });

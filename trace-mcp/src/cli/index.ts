@@ -201,6 +201,11 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
               .join("\n") + "\n"
           : "No changes.\n",
       );
+      // Ignored files must not vanish silently: say how many, and where to change it.
+      const ignored = values.node || values.json ? [] : [...new Set(repo.listIgnored().map((i) => i.file))];
+      if (ignored.length) {
+        io.out(`(${ignored.length} file(s) ignored by the config: ${ignored.join(", ")}. See "ignore" in .trace/config.json)\n`);
+      }
       return 0;
     }
 

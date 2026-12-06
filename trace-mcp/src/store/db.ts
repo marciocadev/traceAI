@@ -119,6 +119,15 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE changes ADD COLUMN reviewed_at TEXT;
   `,
+  // v6: files the Stop reconciliation skipped because of the ignore config (counted, never silent)
+  `
+  CREATE TABLE ignored_files (
+    session_id TEXT NOT NULL,
+    file       TEXT NOT NULL,
+    ts         TEXT NOT NULL,
+    PRIMARY KEY (session_id, file)
+  );
+  `,
 ];
 
 export function openDb(path: string): DatabaseSync {

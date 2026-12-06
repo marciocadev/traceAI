@@ -115,6 +115,23 @@ describe("trace CLI", () => {
     });
   });
 
+  it("reports files skipped by the ignore config instead of hiding them", () => {
+    repo.recordIgnored("A", "package-lock.json");
+    repo.recordIgnored("B", "package-lock.json"); // same file from another session still counts once
+    repo.recordIgnored("A", "yarn.lock");
+    trace(["changes"]);
+    expect(out).toContain("(2 file(s) ignored by the config: ");
+    expect(out).toContain("package-lock.json");
+    expect(out).toContain("yarn.lock");
+    expect(out).toContain('"ignore" in .trace/config.json');
+    out = "";
+    trace(["changes", "--node", "R1"]); // a node's own list has nothing to do with ignored files
+    expect(out).not.toContain("ignored");
+    out = "";
+    trace(["changes", "--json"]);
+    expect(() => JSON.parse(out)).not.toThrow(); // stays valid JSON
+  });
+
   it("lists nodes, changes, sessions and exports JSON", () => {
     trace(["approve", "PR1"]);
     repo.activate("A", "R1");
