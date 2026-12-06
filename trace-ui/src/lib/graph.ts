@@ -29,6 +29,8 @@ export interface GraphIndex {
   orphanStats: NodeStats;
   /** Sessions currently holding a node as their active one. */
   sessionsByNode: Map<string, string[]>;
+  /** Every session that touched the node: proposed or revised it, edited for it, or acted on it (activate, status, criteria). */
+  workedByNode: Map<string, Set<string>>;
   dependents: Map<string, string[]>;
   revisionsByNode: Map<string, GraphRevision[]>;
   pendingProposals: GraphProposal[];
@@ -77,6 +79,19 @@ export function indexGraph(graph: ExportedGraph): GraphIndex {
     if (s.active_node && !s.ended_at) (sessionsByNode.get(s.active_node) ?? sessionsByNode.set(s.active_node, []).get(s.active_node)!).push(s.id);
   }
 
+  const workedByNode = new Map<string, Set<string>>();
+  const worked = (nodeId: string | null, sessionId: string | null | undefined) => {
+    if (!nodeId || !sessionId) return;
+    (workedByNode.get(nodeId) ?? workedByNode.set(nodeId, new Set()).get(nodeId)!).add(sessionId);
+  };
+  const promptSession = new Map(graph.prompts.map((p) => [p.id, p.session_id]));
+  const proposalSession = new Map(graph.proposals.map((p) => [p.id, promptSession.get(p.prompt_id)]));
+  for (const n of graph.nodes) worked(n.id, promptSession.get(n.prompt_id) ?? proposalSession.get(n.proposal_id));
+  for (const r of graph.revisions) worked(r.node_id, proposalSession.get(r.proposal_id));
+  for (const c of graph.changes) worked(c.node_id, c.session_id);
+  for (const e of graph.events) if (e.ref && nodeById.has(e.ref)) worked(e.ref, e.session_id);
+  for (const [nodeId, ids] of sessionsByNode) for (const id of ids) worked(nodeId, id);
+
   const dependents = new Map<string, string[]>();
   for (const n of graph.nodes) {
     for (const d of n.depends_on) (dependents.get(d) ?? dependents.set(d, []).get(d)!).push(n.id);
@@ -91,6 +106,7 @@ export function indexGraph(graph: ExportedGraph): GraphIndex {
     statsByNode,
     orphanStats: statsOf(orphanChanges),
     sessionsByNode,
+    workedByNode,
     dependents,
     revisionsByNode: groupBy(graph.revisions, (r) => r.node_id),
     pendingProposals: graph.proposals.filter((p) => p.status === "pending"),
