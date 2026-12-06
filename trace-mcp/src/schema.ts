@@ -165,6 +165,8 @@ export const GraphChange = z.object({
   reviewed_at: z.string().nullable(),
   /** The git commit that carried this change; null until it is committed (needs `trace init --git-hook`). */
   commit_sha: z.string().nullable(),
+  /** Found at Stop while another session could also have made it: the session_id is a best guess. */
+  author_ambiguous: z.boolean(),
 });
 export type GraphChange = z.infer<typeof GraphChange>;
 

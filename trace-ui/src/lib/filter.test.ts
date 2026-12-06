@@ -11,7 +11,7 @@ const node = (id: string, title: string, status: GraphNode["status"], over: Part
 const change = (id: string, node_id: string | null, file: string, over: Partial<GraphChange> = {}): GraphChange => ({
   id, node_id, attribution: node_id ? "active" : "unattributed", session_id: "A", tool: "Edit", file, operation: "modify",
   patch: "@@ -1 +1 @@\n-a\n+b\n", before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: T, has_content: true,
-  content_skipped: null, out_of_scope: false, reviewed_at: null, commit_sha: null, ...over,
+  content_skipped: null, out_of_scope: false, reviewed_at: null, commit_sha: null, author_ambiguous: false, ...over,
 });
 
 const graph: ExportedGraph = {

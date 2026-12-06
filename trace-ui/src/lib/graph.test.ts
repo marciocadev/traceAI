@@ -10,7 +10,7 @@ const node = (id: string, status: GraphNode["status"], depends_on: string[] = []
 });
 const change = (id: string, node_id: string | null, patch = "@@ -1 +1 @@\n-a\n+b\n+c\n"): GraphChange => ({
   id, node_id, attribution: node_id ? "active" : "unattributed", session_id: "S", tool: "Edit", file: `f${id}.ts`,
-  operation: "modify", patch, before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: T, has_content: true, content_skipped: null, out_of_scope: false, reviewed_at: null, commit_sha: null,
+  operation: "modify", patch, before_hash: null, after_hash: null, tool_use_id: null, rationale: null, ts: T, has_content: true, content_skipped: null, out_of_scope: false, reviewed_at: null, commit_sha: null, author_ambiguous: false,
 });
 const graph = (over: Partial<ExportedGraph> = {}): ExportedGraph => ({
   schema_version: 1, project_id: "p", exported_at: T, prompts: [], proposals: [], nodes: [], revisions: [],

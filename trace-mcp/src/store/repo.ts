@@ -79,6 +79,8 @@ export interface RecordChangeInput {
   attribute?: boolean;
   /** Whole-file text before and after, kept so the UI can open the change in a code editor. */
   contents?: ChangeContent;
+  /** The session_id is only a guess (see `concurrentSessions`). */
+  authorAmbiguous?: boolean;
 }
 
 export interface RepoOptions {
@@ -185,6 +187,7 @@ export class TraceRepo {
       out_of_scope: Boolean(r["out_of_scope"]),
       reviewed_at: (r["reviewed_at"] as string | null) ?? null,
       commit_sha: (r["commit_sha"] as string | null) ?? null,
+      author_ambiguous: Boolean(r["author_ambiguous"]),
       has_content: Boolean(r["has_content"]),
       content_skipped: ((r["content_skipped"] as string | null) ?? null) as ContentSkipped | null,
     };
@@ -764,6 +767,18 @@ export class TraceRepo {
    * session's active node -> "active"; else "unattributed" (the AI did something unrequested).
    * Idempotent on `toolUseId`.
    */
+  /**
+   * Other sessions that could have made an edit at `at` (ISO time): already started, and not ended before it.
+   * A session silent for 6 hours is treated as dead (a crashed one never records its end).
+   */
+  concurrentSessions(sessionId: string, at: string): string[] {
+    const stale = new Date(Date.parse(at) - 6 * 3600_000).toISOString();
+    return this.all(
+      `SELECT id FROM sessions WHERE id <> ? AND started_at <= ? AND (ended_at IS NULL OR ended_at >= ?) AND last_seen_at >= ? ORDER BY started_at, rowid`,
+      sessionId, at, at, stale,
+    ).map((r) => r["id"] as string);
+  }
+
   recordChange(input: RecordChangeInput): GraphChange {
     return tx(this.db, () => {
       if (input.toolUseId) {
@@ -790,11 +805,11 @@ export class TraceRepo {
       const id = this.nextId("next_change", "C");
       this.run(
         `INSERT INTO changes(id, node_id, attribution, session_id, tool, file, operation, patch,
-                             before_hash, after_hash, tool_use_id, rationale, ts, out_of_scope)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                             before_hash, after_hash, tool_use_id, rationale, ts, out_of_scope, author_ambiguous)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         id, nodeId, attribution, input.sessionId, input.tool, input.file, input.operation, input.patch,
         input.beforeHash ?? null, input.afterHash ?? null, input.toolUseId ?? null, input.rationale ?? null,
-        this.now(), outOfScope ? 1 : 0,
+        this.now(), outOfScope ? 1 : 0, input.authorAmbiguous ? 1 : 0,
       );
       if (input.contents) {
         const { before, after } = input.contents;
