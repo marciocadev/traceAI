@@ -77,6 +77,12 @@ export const api = {
   reviewNode: (nodeId: string) => call({ op: "review_node", args: { nodeId } }),
   assignChange: (changeId: string, nodeId: string) => call({ op: "assign_change", args: { changeId, nodeId } }),
 
+  /** Saves the graph as a report where the user picks (the save dialog is opened by Rust). Returns the path, or null if cancelled. */
+  async exportReport(format: "md" | "html", omitContent: boolean): Promise<string | null> {
+    if (!isTauri()) throw new BridgeError("demo", "Demo mode: open the desktop app to export.");
+    return invoke<string | null>("export_report", { format, omitContent });
+  },
+
   /** Desktop notification. Asks for permission once; returns false when it was not shown (demo, or denied). */
   async notify(title: string, body: string): Promise<boolean> {
     if (!isTauri()) return false;

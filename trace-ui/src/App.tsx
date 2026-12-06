@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import { NodeDetail } from "./components/NodeDetail";
+import { ExportMenu } from "./components/ExportMenu";
 import { FilterBar, type View } from "./components/FilterBar";
 import { HookErrorsPanel } from "./components/HookErrorsPanel";
 import { NodeTable } from "./components/NodeTable";
@@ -196,6 +197,7 @@ export function App() {
               <input type="checkbox" checked={notify} onChange={toggleNotify} /> notify
             </label>
           )}
+          {!api.isDemo() && <ExportMenu />}
           {!api.isDemo() && <Button onClick={pick} className="py-1 text-xs">Change project…</Button>}
         </div>
       </header>

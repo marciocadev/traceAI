@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ChangeContent, ExportedGraph } from "../schema.js";
+import { render } from "../render.js";
 import { TraceError, type TraceRepo } from "../store/repo.js";
 
 /**
@@ -65,6 +66,27 @@ export function runBridge(repo: TraceRepo, raw: unknown): BridgeResponse {
     return { ok: false, error: { code: "internal", message: e instanceof Error ? e.message : String(e) } };
   }
 }
+
+/** Read-only side channel: the graph rendered as a document (Markdown or self-contained HTML). */
+export const ReportRequest = z.object({
+  op: z.literal("report"),
+  args: z.object({ format: z.enum(["md", "html"]), omitContent: z.boolean().default(false) }),
+});
+
+export type ReportResponse = { ok: true; text: string } | { ok: false; error: { code: string; message: string } };
+
+export function runBridgeReport(repo: TraceRepo, raw: unknown): ReportResponse {
+  const parsed = ReportRequest.safeParse(raw);
+  if (!parsed.success) return { ok: false, error: { code: "invalid_input", message: parsed.error.message } };
+  try {
+    return { ok: true, text: render(repo.exportGraph(), parsed.data.args.format, { omitContent: parsed.data.args.omitContent }) };
+  } catch (e) {
+    return { ok: false, error: { code: "internal", message: e instanceof Error ? e.message : String(e) } };
+  }
+}
+
+export const isReportRequest = (raw: unknown): boolean =>
+  typeof raw === "object" && raw !== null && (raw as { op?: unknown }).op === "report";
 
 /** Read-only side channel: full before/after text of changes, kept out of `export` because it is heavy. */
 export const ContentRequest = z.object({

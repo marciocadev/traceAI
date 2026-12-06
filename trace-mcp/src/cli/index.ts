@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import { writeFileSync } from "node:fs";
 import { addTrailer, commitsSince, linkHead } from "../commits.js";
 import { buildReport } from "../report.js";
+import { render, type RenderFormat } from "../render.js";
 import { NodeStatus } from "../schema.js";
 import { TraceError, type TraceRepo } from "../store/repo.js";
 
@@ -35,7 +36,9 @@ Usage: trace [--project <dir>] [--json] <command>
   accept <Rn> <i[,i...]> [--undo]    Mark acceptance criteria (1-based) as met   (human, TTY only)
   errors [--clear]                   Hook failures on record (--clear forgets them) (--clear: human, TTY only)
   sessions                           Sessions and the node each one is working on
-  export [--out <file>]              Full graph as JSON (stdout if no --out)
+  export [--format json|md|html] [--no-content] [--out <file>]
+                                     The graph as JSON (default), Markdown with a mermaid diagram, or one
+                                     self-contained HTML file. --no-content leaves out diffs and prompts.
 `;
 
 class UsageError extends Error {}
@@ -74,6 +77,8 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
       undo: { type: "boolean" },
       clear: { type: "boolean" },
       since: { type: "string" },
+      format: { type: "string" },
+      "no-content": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -294,7 +299,10 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
     }
 
     case "export": {
-      const text = JSON.stringify(repo.exportGraph(), null, 2) + "\n";
+      const format = values.format ?? "json";
+      if (!["json", "md", "html"].includes(format)) throw new UsageError(`--format must be json, md or html (got '${format}')`);
+      const graph = repo.exportGraph();
+      const text = format === "json" ? JSON.stringify(graph, null, 2) + "\n" : render(graph, format as RenderFormat, { omitContent: values["no-content"] }) + (format === "md" ? "\n" : "");
       if (values.out) {
         writeFileSync(values.out, text);
         io.err(`wrote ${values.out}\n`);
