@@ -1,6 +1,6 @@
 {
   "name": "trace",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Ties every AI-generated code change to the requirement that justifies it, behind a human approval gate.",
   "author": { "name": "marciocadev" },
   "homepage": "https://github.com/marciocadev/traceAI",
