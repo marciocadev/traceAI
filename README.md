@@ -51,7 +51,7 @@ cd ../trace-ui
 npm install
 ```
 
-The plugin's bundle (`plugin/dist`) is rebuilt with `npm run build:plugin` in `trace-mcp` and committed, since an installed plugin has no build step. Claude Code only fetches a plugin again when its **version** changes, so bump `version` in `plugin/.claude-plugin/plugin.json` whenever the bundle changes: the build refuses a changed bundle under the same version, and a test checks the committed bundle against `plugin/.bundle-hash.json`. Users update with `claude plugin marketplace update traceai` and `claude plugin update trace@traceai` (or the `/plugin` menu), then start a new session.
+The plugin's bundle (`plugin/dist`) is rebuilt with `npm run build:plugin` in `trace-mcp` and committed, since an installed plugin has no build step. Claude Code only fetches a plugin again when its **version** changes, so bump `version` in `plugin/.claude-plugin/plugin.json` whenever the bundle changes: the build refuses a changed bundle under the same version, and a test checks the committed bundle against `plugin/.bundle-hash.json`. Releases are automatic: every merged pull request bumps the version in all manifests (`feat…` → minor, label `release:major` or a `!` title → major, anything else → patch, label `release:skip` → none), commits `chore(release): vX.Y.Z`, tags it and publishes a GitHub release with generated notes (`.github/workflows/release.yml`, `scripts/bump-version.mjs`). Users update with `claude plugin marketplace update traceai` and `claude plugin update trace@traceai` (or the `/plugin` menu), then start a new session.
 
 Optional: put the `trace` command on your PATH with `npm link` inside `trace-mcp`. Without it, use `node /path/to/traceAI/trace-mcp/dist/cli/main.js` wherever the examples say `trace`.
 

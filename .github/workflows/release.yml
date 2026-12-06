@@ -1,0 +1,78 @@
+# Every merged pull request becomes a new version and a GitHub release.
+#   label "release:major" (or "breaking")  -> major
+#   title starting with "feat"              -> minor
+#   anything else                           -> patch
+#   label "release:skip"                    -> no release
+# The version lives in every manifest (scripts/bump-version.mjs); the plugin's is what makes
+# `claude plugin update` deliver the new code.
+name: Release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event.pull_request.merged == true && !contains(github.event.pull_request.labels.*.name, 'release:skip')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Decide the bump
+        id: kind
+        env:
+          # Passed through env, never interpolated into the script: titles are user input.
+          TITLE: ${{ github.event.pull_request.title }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          kind=patch
+          if printf '%s' "$TITLE" | grep -Eq '^feat(\(|:|!)'; then kind=minor; fi
+          if printf '%s' ",$LABELS," | grep -Eq ',(release:major|breaking),' || printf '%s' "$TITLE" | grep -Eq '^[a-z]+(\([^)]*\))?!:'; then kind=major; fi
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          echo "Bump: $kind"
+
+      - name: Bump every manifest
+        id: bump
+        run: echo "version=$(node scripts/bump-version.mjs '${{ steps.kind.outputs.kind }}')" >> "$GITHUB_OUTPUT"
+
+      - name: Check the plugin is still consistent
+        working-directory: trace-mcp
+        run: |
+          npm ci
+          npx vitest run test/enable.test.ts
+
+      - name: Commit, tag and push
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(release): v$VERSION (#$PR)"
+          git tag "v$VERSION"
+          for i in 1 2 3; do
+            git push origin HEAD:main && git push origin "v$VERSION" && exit 0
+            git pull --rebase origin main
+          done
+          exit 1
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: gh release create "v$VERSION" --title "v$VERSION" --generate-notes --verify-tag
