@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import { NodeDetail } from "./components/NodeDetail";
+import { HookErrorsPanel } from "./components/HookErrorsPanel";
 import { OrphanDetail } from "./components/OrphanDetail";
 import { ProposalsPanel } from "./components/ProposalsPanel";
 import { SessionsPanel } from "./components/SessionsPanel";
@@ -14,7 +15,7 @@ import { api } from "./lib/tauri";
 import type { ExportedGraph, GraphChange } from "./lib/types";
 import { basename, cx, errorMessage } from "./lib/util";
 
-type Tab = "detail" | "proposals" | "sessions";
+type Tab = "detail" | "proposals" | "sessions" | "errors";
 
 // Monaco is heavy: load it only when someone opens the code viewer.
 const CodeViewer = lazy(() => import("./features/viewer/CodeViewer"));
@@ -95,6 +96,8 @@ export function App() {
 
   const counts = summarize(index);
   const pending = index.pendingProposals.length;
+  const hookErrors = index.graph.hook_errors;
+  const activeTab: Tab = tab === "errors" && hookErrors.length === 0 ? "detail" : tab;
   const selectedNode = selectedId && selectedId !== ORPHAN_ID ? index.nodeById.get(selectedId) : undefined;
   const effectiveSelected = selectedId === ORPHAN_ID || selectedNode ? selectedId : null;
 
@@ -123,6 +126,16 @@ export function App() {
               {counts.unreviewed ? `${counts.unreviewed} of ${counts.changes} to review` : "✓ all reviewed"}
             </span>
           )}
+          {hookErrors.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setTab("errors")}
+              className="rounded-full bg-rose-600 px-2 py-0.5 font-semibold text-white"
+              title="Tracking may be incomplete: a hook failed while Claude Code kept working"
+            >
+              ⚠ tracking failed {hookErrors.length}×
+            </button>
+          )}
           {counts.outOfScope > 0 && (
             <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-400/15 dark:text-amber-300" title="Changes outside the node's declared scope">
               ⚠ {counts.outOfScope} out of scope
@@ -147,24 +160,26 @@ export function App() {
               ["detail", "Detail"],
               ["proposals", "Proposals"],
               ["sessions", "Sessions"],
+              ...(hookErrors.length > 0 ? ([["errors", "Errors"]] as const) : []),
             ] as const).map(([id, label]) => (
               <button
                 key={id}
                 role="tab"
-                aria-selected={tab === id}
+                aria-selected={activeTab === id}
                 onClick={() => setTab(id)}
                 className={cx(
                   "flex-1 border-b-2 px-3 py-2.5 font-medium",
-                  tab === id ? "border-indigo-500 text-indigo-600 dark:text-indigo-300" : "border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-100",
+                  activeTab === id ? "border-indigo-500 text-indigo-600 dark:text-indigo-300" : "border-transparent text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-100",
                 )}
               >
                 {label}
+                {id === "errors" && <span className="ml-1.5 rounded-full bg-rose-600 px-1.5 text-[11px] font-semibold text-white">{hookErrors.length}</span>}
                 {id === "proposals" && pending > 0 && <span className="ml-1.5 rounded-full bg-amber-500 px-1.5 text-[11px] font-semibold text-white">{pending}</span>}
               </button>
             ))}
           </nav>
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
-            {tab === "detail" &&
+            {activeTab === "detail" &&
               (effectiveSelected === ORPHAN_ID ? (
                 <OrphanDetail index={index} onAssign={(c, n) => run(() => api.assignChange(c, n))} onReview={reviewChange} onOpenViewer={openViewer} />
               ) : selectedNode ? (
@@ -172,7 +187,7 @@ export function App() {
               ) : (
                 <Empty>Click a requirement in the graph to see what it asked for and the diff it generated.</Empty>
               ))}
-            {tab === "proposals" && (
+            {activeTab === "proposals" && (
               <ProposalsPanel
                 index={index}
                 onSelect={select}
@@ -180,7 +195,8 @@ export function App() {
                 onReject={(id, nodes) => run(() => api.reject(id, nodes))}
               />
             )}
-            {tab === "sessions" && <SessionsPanel index={index} onSelect={select} />}
+            {activeTab === "sessions" && <SessionsPanel index={index} onSelect={select} />}
+            {activeTab === "errors" && <HookErrorsPanel errors={hookErrors} />}
           </div>
         </aside>
       </div>

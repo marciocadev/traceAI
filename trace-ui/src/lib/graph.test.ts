@@ -14,7 +14,7 @@ const change = (id: string, node_id: string | null, patch = "@@ -1 +1 @@\n-a\n+b
 });
 const graph = (over: Partial<ExportedGraph> = {}): ExportedGraph => ({
   schema_version: 1, project_id: "p", exported_at: T, prompts: [], proposals: [], nodes: [], revisions: [],
-  changes: [], sessions: [], active_nodes: {}, ...over,
+  changes: [], sessions: [], active_nodes: {}, hook_errors: [], ...over,
 });
 
 describe("parseDiff", () => {

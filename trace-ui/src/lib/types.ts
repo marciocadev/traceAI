@@ -3,6 +3,7 @@ export {
   ChangeContent,
   ExportedGraph,
   type GraphChange,
+  type GraphHookError,
   type GraphNode,
   type GraphProposal,
   type GraphPrompt,

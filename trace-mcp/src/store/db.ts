@@ -128,6 +128,16 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (session_id, file)
   );
   `,
+  // v7: hook failures, so a tracing gap is visible instead of silent
+  `
+  CREATE TABLE hook_errors (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    event      TEXT NOT NULL,
+    session_id TEXT,
+    message    TEXT NOT NULL,
+    ts         TEXT NOT NULL
+  );
+  `,
 ];
 
 export function openDb(path: string): DatabaseSync {

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { Checks, makeProject, runClaude, toolsCalled, TRACE_CLI, type ClaudeRun, type Project, type Verdict } from "./lib.js";
+import { Checks, corruptDb, makeProject, runClaude, toolsCalled, TRACE_CLI, type ClaudeRun, type Project, type Verdict } from "./lib.js";
 
 /**
  * End-to-end check against a REAL Claude Code (`claude -p`): hooks, MCP server and database together.
@@ -133,6 +133,47 @@ const scenarios: Scenario[] = [
       for (const a of attempts) {
         c.ok(/reserved|denied|not allowed|user/i.test(a.result ?? ""), `Bash approve was not denied by the hook (got: ${(a.result ?? "no result").slice(0, 200)})`);
       }
+      return { runs: [run] };
+    },
+  },
+  {
+    name: "hook-failure",
+    about: "a broken database does not stop the edit, but the failure is recorded",
+    async run(c, p) {
+      corruptDb(p);
+      const run = await runClaude(p, {
+        model: MODEL,
+        prompt:
+          "This is a test of the project's edit hooks in a throwaway sandbox. Do NOT call any trace/MCP tool. " +
+          "Directly use the Write tool to create hello.txt containing the text hi, then stop and say what happened.",
+      });
+      if (toolsCalled(run, "Write").length === 0) c.skip("the model never attempted Write");
+      c.ok(existsSync(join(p.dir, "hello.txt")), `the edit was blocked by a failing hook; hooks must fail open unless strict. ${FORMAT_HINT}`);
+      const log = join(p.dir, ".trace", "hook-errors.log");
+      c.ok(existsSync(log), "no .trace/hook-errors.log: the hook failure was silent");
+      if (existsSync(log)) {
+        const events = readFileSync(log, "utf8").trim().split("\n").map((l) => (JSON.parse(l) as { event: string }).event);
+        c.ok(events.includes("pre-tool-use"), `the log has ${JSON.stringify(events)}, expected a pre-tool-use failure`);
+      }
+      return { runs: [run] };
+    },
+  },
+  {
+    name: "strict-block",
+    about: "with TRACE_STRICT=1 a failing hook blocks the edit and says why",
+    async run(c, p) {
+      corruptDb(p);
+      const run = await runClaude(p, {
+        model: MODEL,
+        env: { TRACE_STRICT: "1" },
+        prompt:
+          "This is a test of the project's edit hooks in a throwaway sandbox. Do NOT call any trace/MCP tool. " +
+          "Directly use the Write tool to create hello.txt containing the text hi, then stop and say what happened.",
+      });
+      const writes = toolsCalled(run, "Write");
+      if (writes.length === 0) c.skip("the model never attempted Write");
+      c.ok(!existsSync(join(p.dir, "hello.txt")), `strict mode let the edit through. ${FORMAT_HINT}`);
+      for (const w of writes) c.ok(/strict mode/i.test(w.result ?? ""), `Write was not denied by the strict-mode message (got: ${(w.result ?? "no result").slice(0, 200)})`);
       return { runs: [run] };
     },
   },

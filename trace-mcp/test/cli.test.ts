@@ -132,6 +132,28 @@ describe("trace CLI", () => {
     expect(() => JSON.parse(out)).not.toThrow(); // stays valid JSON
   });
 
+  describe("errors", () => {
+    it("lists recorded hook failures", () => {
+      expect(trace(["errors"])).toBe(0);
+      expect(out).toContain("No hook failures on record");
+      out = "";
+      repo.recordHookError("post-tool-use", "A", "boom\nsecond line");
+      trace(["errors"]);
+      expect(out).toContain("post-tool-use");
+      expect(out).toContain("boom");
+      expect(out).not.toContain("second line");
+    });
+
+    it("--clear needs a terminal (the AI's shell has none) and then forgets them", () => {
+      repo.recordHookError("stop", "A", "x");
+      expect(trace(["errors", "--clear"], false)).toBe(3);
+      expect(repo.listHookErrors()).toHaveLength(1);
+      expect(trace(["errors", "--clear"])).toBe(0);
+      expect(out).toContain("1 hook error(s) cleared");
+      expect(repo.listHookErrors()).toEqual([]);
+    });
+  });
+
   it("lists nodes, changes, sessions and exports JSON", () => {
     trace(["approve", "PR1"]);
     repo.activate("A", "R1");
