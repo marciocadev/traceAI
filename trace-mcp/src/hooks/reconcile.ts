@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChangeOperation } from "../schema.js";
+import { matchesAny } from "../scope.js";
+import { DEFAULT_CONFIG } from "../store/config.js";
 import type { HookCtx } from "./handlers.js";
 import { unifiedDiff } from "./diff.js";
 import { classify, isSensitivePath, readState, sha256, toSide } from "./snapshot.js";
@@ -103,6 +105,7 @@ export function reconcile(ctx: HookCtx, sessionId: string): number {
   const bf = baselineFile(ctx.projectDir, sessionId);
   if (existsSync(bf)) baseline = JSON.parse(readFileSync(bf, "utf8")) as Record<string, string | null>;
 
+  const ignore = (ctx.config ?? DEFAULT_CONFIG).ignore;
   let recorded = 0;
   for (const f of dirty) {
     const cur = currentHash(ctx.projectDir, f.path);
@@ -110,6 +113,12 @@ export function reconcile(ctx: HookCtx, sessionId: string): number {
     const expected = last ? last.after_hash : f.path in baseline ? baseline[f.path] : undefined;
     // `undefined` = nobody accounts for this file. For a deleted file, `null` means "known absent".
     if (expected !== undefined && expected === cur) continue;
+
+    // Unexplained, but the project said it is noise. Skipped here only: Edit/Write changes were captured above.
+    if (matchesAny(ignore, f.path)) {
+      ctx.repo.recordIgnored(sessionId, f.path);
+      continue;
+    }
 
     const operation: ChangeOperation = f.status === "created" ? "create" : f.status === "deleted" ? "delete" : "modify";
     ctx.repo.recordChange({

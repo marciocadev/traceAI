@@ -89,3 +89,8 @@ export function matchesScope(scope: readonly string[], relPath: string): boolean
   const p = normalizePath(relPath);
   return scope.some((g) => toRegExp(g).test(p));
 }
+
+/** True when `relPath` matches at least one pattern. Unlike `matchesScope`, an empty list matches nothing. */
+export function matchesAny(patterns: readonly string[], relPath: string): boolean {
+  return patterns.length > 0 && matchesScope(patterns, relPath);
+}

@@ -141,6 +141,21 @@ Each node can declare a `scope`, a list of globs (`["src/auth/**", "test/auth/**
 
   or use `TRACE_SCOPE_MODE=block` (the environment variable wins over the file).
 
+## Ignoring noise in "no requirement"
+
+At the end of every turn, traceAI looks at what git says changed and records anything that no `Edit`/`Write` explains as an unattributed change. Generated files that are not in your `.gitignore` would drown the real signal, so some are skipped:
+
+- **Built in:** common lockfiles (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `Cargo.lock`, `poetry.lock`, `uv.lock`, `Gemfile.lock`, `composer.lock`, `go.sum`, ...) and `.DS_Store`, at any depth.
+- **Yours:** add globs (same dialect as node scopes) to `.trace/config.json`, which `trace init` creates:
+
+  ```json
+  { "scopeMode": "warn", "ignore": ["dist/**", "*.generated.ts"], "ignoreDefaults": true }
+  ```
+
+  Set `"ignoreDefaults": false` to drop the built-in list and use only `ignore`. An invalid glob is dropped with a warning on stderr; it never stops the hook.
+
+Ignoring only applies to the end-of-turn reconciliation. A file the AI edited through `Edit`/`Write` is always recorded, even if it matches. Skipped files are not hidden: `trace changes` ends with "(N file(s) ignored by the config: ...)".
+
 ## MCP tools Claude gets
 
 | Tool | Purpose |

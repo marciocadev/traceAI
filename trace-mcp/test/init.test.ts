@@ -23,6 +23,14 @@ describe("trace init", () => {
     expect(readFileSync(join(dir, ".gitignore"), "utf8")).toBe(".trace/\n");
   });
 
+  it("creates .trace/config.json once and never overwrites the user's edits", () => {
+    runInit(dir, "/opt/trace/dist");
+    expect(json(".trace/config.json")).toEqual({ scopeMode: "warn", ignore: [], ignoreDefaults: true });
+    writeFileSync(join(dir, ".trace/config.json"), '{"scopeMode":"block","ignore":["dist/**"]}');
+    runInit(dir, "/opt/trace/dist");
+    expect(json(".trace/config.json")).toEqual({ scopeMode: "block", ignore: ["dist/**"] });
+  });
+
   it("is idempotent and preserves unrelated settings, hooks, servers and docs", () => {
     mkdirSync(join(dir, ".claude"));
     writeFileSync(join(dir, ".claude/settings.json"), JSON.stringify({

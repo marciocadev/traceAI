@@ -89,6 +89,9 @@ export interface InitResult {
   written: string[];
 }
 
+/** `scopeMode`: warn | block. `ignore`: extra globs skipped by the end-of-turn reconciliation (lockfiles are built in). */
+const DEFAULT_CONFIG_FILE = { scopeMode: "warn", ignore: [], ignoreDefaults: true };
+
 /** Idempotently wires the project: hooks, MCP server, CLAUDE.md rules and .gitignore. */
 export function runInit(projectDir: string, distDir: string): InitResult {
   const files: [string, (old: string) => string][] = [
@@ -104,6 +107,13 @@ export function runInit(projectDir: string, distDir: string): InitResult {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, merge(old));
     written.push(path);
+  }
+  // Project settings, created once and never overwritten: the user owns this file after init.
+  const config = join(projectDir, ".trace", "config.json");
+  if (!existsSync(config)) {
+    mkdirSync(dirname(config), { recursive: true });
+    writeFileSync(config, JSON.stringify(DEFAULT_CONFIG_FILE, null, 2) + "\n");
+    written.push(config);
   }
   return { written };
 }

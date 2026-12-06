@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDb } from "../src/store/db.js";
 import { TraceRepo } from "../src/store/repo.js";
 import { handle, type HookCtx, type HookEvent, type HookInput } from "../src/hooks/handlers.js";
-import type { TraceConfig } from "../src/store/config.js";
+import { DEFAULT_CONFIG, type TraceConfig } from "../src/store/config.js";
 
 let dir: string;
 let repo: TraceRepo;
@@ -182,7 +182,7 @@ describe("PostToolUse capture", () => {
 
 describe("scope enforcement", () => {
   const scoped = (mode: TraceConfig["scopeMode"]) => {
-    ctx = { repo, projectDir: dir, config: { scopeMode: mode } };
+    ctx = { repo, projectDir: dir, config: { ...DEFAULT_CONFIG, scopeMode: mode } };
     const p = repo.createProposal({ prompt_text: "x", session_id: "A", new_nodes: [{ ref: "s", title: "Scoped", scope: ["src/**"] }] });
     repo.approveProposal(p.proposal_id);
     repo.activate("A", "R3");
@@ -227,7 +227,7 @@ describe("scope enforcement", () => {
   });
 
   it("nodes without scope are unrestricted even in block mode", () => {
-    ctx = { repo, projectDir: dir, config: { scopeMode: "block" } };
+    ctx = { repo, projectDir: dir, config: { ...DEFAULT_CONFIG, scopeMode: "block" } };
     repo.activate("A", "R1"); // seeded nodes have no scope
     expect(tool("A", "Write", "anywhere/x.ts", () => write("anywhere/x.ts", "x")).pre.stdout).toBeUndefined();
   });
@@ -354,6 +354,48 @@ describe("Stop reconciliation", () => {
     rmSync(join(dir, ".git"), { recursive: true });
     write("src/q.ts", "q");
     expect(stop().exitCode).toBe(0);
+    expect(repo.listChanges()).toHaveLength(0);
+  });
+});
+
+describe("Stop reconciliation: ignore config", () => {
+  const stop = () => fire("stop", { session_id: "A", stop_hook_active: false });
+  const reconciled = () => repo.listChanges().filter((c) => c.tool === "Bash-reconciled").map((c) => c.file);
+
+  it("skips lockfiles by default, anywhere in the tree, but still records real source", () => {
+    write("package-lock.json", "{}\n");
+    write("services/api/yarn.lock", "# lock\n");
+    write("src/new.ts", "export {};\n");
+    stop();
+    expect(reconciled()).toEqual(["src/new.ts"]);
+    expect(repo.listIgnored().map((i) => i.file).sort()).toEqual(["package-lock.json", "services/api/yarn.lock"]);
+  });
+
+  it("applies the project's own globs, and ignoreDefaults:false brings lockfiles back", () => {
+    ctx = { repo, projectDir: dir, config: { ...DEFAULT_CONFIG, ignore: ["dist/**", "*.generated.ts"] } };
+    write("dist/out.js", "x\n");
+    write("src/api.generated.ts", "x\n");
+    write("package-lock.json", "{}\n");
+    stop();
+    expect(reconciled()).toEqual(["package-lock.json"]); // the custom list replaced the defaults here
+    expect(repo.listIgnored().map((i) => i.file).sort()).toEqual(["dist/out.js", "src/api.generated.ts"]);
+  });
+
+  it("never hides a file the AI edited through Edit/Write", () => {
+    ctx = { repo, projectDir: dir, config: { ...DEFAULT_CONFIG, ignore: ["src/**"] } };
+    repo.activate("A", "R1");
+    tool("A", "Write", "src/viaTool.ts", () => write("src/viaTool.ts", "export {};\n"));
+    stop();
+    expect(repo.listChanges().map((c) => [c.file, c.tool])).toEqual([["src/viaTool.ts", "Write"]]);
+    expect(repo.listIgnored()).toEqual([]);
+  });
+
+  it("counts an ignored file once even across several Stops", () => {
+    write("package-lock.json", "{}\n");
+    stop();
+    write("package-lock.json", "{\"a\":1}\n");
+    stop();
+    expect(repo.listIgnored()).toHaveLength(1);
     expect(repo.listChanges()).toHaveLength(0);
   });
 });
