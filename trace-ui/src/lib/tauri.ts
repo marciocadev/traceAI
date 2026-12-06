@@ -35,7 +35,7 @@ type Request =
 async function call(request: Request): Promise<ExportedGraph> {
   if (!isTauri()) {
     if (request.op === "export") return demoGraph;
-    throw new BridgeError("demo", "Modo demonstração: abra o app desktop para aprovar, rejeitar ou atribuir.");
+    throw new BridgeError("demo", "Demo mode: open the desktop app to approve, reject or assign.");
   }
   const res = BridgeResponse.parse(await invoke<unknown>("bridge", { request }));
   if (!res.ok) throw new BridgeError(res.error.code, res.error.message);
@@ -57,7 +57,7 @@ export const api = {
 
   /** Folder picker (desktop only). */
   async pickProject(): Promise<string | null> {
-    const dir = await open({ directory: true, multiple: false, title: "Escolha o projeto (pasta com .trace/)" });
+    const dir = await open({ directory: true, multiple: false, title: "Choose the project (folder with .trace/)" });
     return typeof dir === "string" ? dir : null;
   },
 

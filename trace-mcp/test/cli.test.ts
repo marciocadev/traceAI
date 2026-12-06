@@ -15,11 +15,11 @@ const trace = (args: string[], tty = true) => {
 beforeEach(() => {
   repo = new TraceRepo(openDb(":memory:"), { projectId: "proj" });
   repo.createProposal({
-    prompt_text: "login com JWT",
+    prompt_text: "JWT login",
     session_id: "A",
     new_nodes: [
-      { ref: "a", title: "Modelo de usuário" },
-      { ref: "b", title: "Endpoint de login", depends_on: ["a"], acceptance: ["401 com senha errada"] },
+      { ref: "a", title: "User model" },
+      { ref: "b", title: "Login endpoint", depends_on: ["a"], acceptance: ["401 on wrong password"] },
     ],
   });
 });
@@ -29,9 +29,9 @@ describe("trace CLI", () => {
     expect(trace(["proposals"])).toBe(0);
     expect(out).toMatch(/PR1\s+pending\s+2 node\(s\)/);
     expect(trace(["show", "PR1"])).toBe(0);
-    expect(out).toContain("login com JWT");
-    expect(out).toContain("R2 [proposed] (explicit) Endpoint de login  <- R1");
-    expect(out).toContain("✓ 401 com senha errada");
+    expect(out).toContain("JWT login");
+    expect(out).toContain("R2 [proposed] (explicit) Login endpoint  <- R1");
+    expect(out).toContain("✓ 401 on wrong password");
   });
 
   it("approves from a terminal, and the model can then activate", () => {
@@ -67,7 +67,7 @@ describe("trace CLI", () => {
   it("shows scopes in proposals and flags out-of-scope changes", () => {
     repo.createProposal({ prompt_text: "x", session_id: "A", new_nodes: [{ ref: "s", title: "Scoped", scope: ["src/auth/**"] }] });
     trace(["show", "PR2"]);
-    expect(out).toContain("escopo: src/auth/**");
+    expect(out).toContain("scope: src/auth/**");
     trace(["approve", "PR1"]);
     trace(["approve", "PR2"]);
     repo.activate("A", "R3");
@@ -75,8 +75,8 @@ describe("trace CLI", () => {
     repo.recordChange({ sessionId: "A", tool: "Edit", file: "src/auth/a.ts", operation: "modify", patch: "x" });
     trace(["changes"]);
     const lines = out.trim().split("\n");
-    expect(lines.find((l) => l.includes("infra/ci.yml"))).toContain("fora do escopo");
-    expect(lines.find((l) => l.includes("src/auth/a.ts"))).not.toContain("fora do escopo");
+    expect(lines.find((l) => l.includes("infra/ci.yml"))).toContain("out of scope");
+    expect(lines.find((l) => l.includes("src/auth/a.ts"))).not.toContain("out of scope");
   });
 
   describe("review", () => {
@@ -94,7 +94,7 @@ describe("trace CLI", () => {
       expect(trace(["review", "C1", "--undo"])).toBe(0);
       expect(repo.listChanges().map((c) => !!c.reviewed_at)).toEqual([false, true, false]);
       trace(["changes"]);
-      expect(out.split("\n").find((l) => l.includes("b.ts"))).toContain("✓ revisada");
+      expect(out.split("\n").find((l) => l.includes("b.ts"))).toContain("✓ reviewed");
     });
 
     it("reviews a whole node with --node", () => {

@@ -22,11 +22,11 @@ const code = (fn: () => unknown): string | undefined => {
 /** Proposes a -> b (b depends on a) and approves everything. */
 function seedApproved() {
   const p = repo.createProposal({
-    prompt_text: "login com JWT",
+    prompt_text: "JWT login",
     session_id: S,
     new_nodes: [
-      { ref: "a", title: "Modelo de usuário" },
-      { ref: "b", title: "Endpoint de login", depends_on: ["a"], acceptance: ["401 com senha errada"] },
+      { ref: "a", title: "User model" },
+      { ref: "b", title: "Login endpoint", depends_on: ["a"], acceptance: ["401 on wrong password"] },
     ],
   });
   repo.approveProposal(p.proposal_id);
@@ -142,10 +142,10 @@ describe("amendments (updates and drops)", () => {
   it("updates take effect only after approval", () => {
     seedApproved();
     const p = repo.createProposal({ prompt_text: "renomeia", session_id: S, updates: [
-      { node_id: "R1", title: "Modelo de usuário v2", acceptance: ["tem email único"] } ] });
-    expect(repo.getNode("R1")?.title).toBe("Modelo de usuário");
+      { node_id: "R1", title: "User model v2", acceptance: ["has unique email"] } ] });
+    expect(repo.getNode("R1")?.title).toBe("User model");
     repo.approveProposal(p.proposal_id);
-    expect(repo.getNode("R1")).toMatchObject({ title: "Modelo de usuário v2", acceptance: ["tem email único"] });
+    expect(repo.getNode("R1")).toMatchObject({ title: "User model v2", acceptance: ["has unique email"] });
     expect(repo.exportGraph().revisions[0]).toMatchObject({ state: "applied", action: "update" });
   });
 
@@ -154,7 +154,7 @@ describe("amendments (updates and drops)", () => {
     repo.activate(S, "R2");
     const p = repo.createProposal({ prompt_text: "troca", session_id: S,
       new_nodes: [{ ref: "n", title: "Login via OAuth", depends_on: ["R1"] }],
-      drops: [{ node_id: "R2", reason: "substituído", superseded_by: "n" }] });
+      drops: [{ node_id: "R2", reason: "superseded", superseded_by: "n" }] });
     repo.approveProposal(p.proposal_id);
     expect(repo.getNode("R2")).toMatchObject({ status: "superseded", superseded_by: "R3" });
     expect(repo.getActive(S)).toBeNull();
@@ -211,8 +211,8 @@ describe("changes and attribution", () => {
   it("annotateChange claims an unattributed change as declared", () => {
     seedApproved();
     const c = repo.recordChange(base);
-    const d = repo.annotateChange(c.id, "R2", "necessário para o endpoint");
-    expect(d).toMatchObject({ node_id: "R2", attribution: "declared", rationale: "necessário para o endpoint" });
+    const d = repo.annotateChange(c.id, "R2", "needed by the endpoint");
+    expect(d).toMatchObject({ node_id: "R2", attribution: "declared", rationale: "needed by the endpoint" });
     expect(repo.listChanges({ unattributed: true })).toHaveLength(0);
   });
 
@@ -230,7 +230,7 @@ describe("exportGraph", () => {
     expect(g).toMatchObject({ schema_version: 1, project_id: "proj", active_nodes: { [S]: "R1" } });
     expect(g.nodes).toHaveLength(2);
     expect(g.changes).toHaveLength(1);
-    expect(g.prompts[0]?.text).toBe("login com JWT");
+    expect(g.prompts[0]?.text).toBe("JWT login");
   });
 });
 
@@ -305,8 +305,8 @@ describe("change contents", () => {
   const base = { sessionId: "A", tool: "Edit", file: "a.ts", operation: "modify", patch: "-a\n+b\n" } as const;
 
   it("stores whole-file text before/after and round-trips it exactly (compressed)", () => {
-    const before = "línha 1\n".repeat(5000);
-    const after = before + "ação nova\n";
+    const before = "line 1\n".repeat(5000);
+    const after = before + "new action\n";
     const c = repo.recordChange({ ...base, contents: { before: side(before), after: side(after) } });
     expect(c).toMatchObject({ has_content: true, content_skipped: null });
     expect(repo.getChangeContents([c.id])[c.id]).toEqual({ before: side(before), after: side(after) });

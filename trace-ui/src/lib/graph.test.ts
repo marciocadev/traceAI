@@ -5,7 +5,7 @@ import type { ExportedGraph, GraphChange, GraphNode } from "./types";
 
 const T = "2026-12-06T10:00:00Z";
 const node = (id: string, status: GraphNode["status"], depends_on: string[] = []): GraphNode => ({
-  id, title: `Nó ${id}`, description: "", kind: "explicit", status, depends_on, acceptance: [], scope: [],
+  id, title: `Node ${id}`, description: "", kind: "explicit", status, depends_on, acceptance: [], scope: [],
   prompt_id: "P1", proposal_id: "PR1", prompt_span: null, superseded_by: null, created_at: T, updated_at: T,
 });
 const change = (id: string, node_id: string | null, patch = "@@ -1 +1 @@\n-a\n+b\n+c\n"): GraphChange => ({

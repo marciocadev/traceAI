@@ -5,23 +5,23 @@ export const CLAUDE_MD_BEGIN = "<!-- trace:begin -->";
 export const CLAUDE_MD_END = "<!-- trace:end -->";
 
 export const CLAUDE_MD_BLOCK = `${CLAUDE_MD_BEGIN}
-## Rastreabilidade de requisitos (trace)
+## Requirement traceability (trace)
 
-Este projeto liga cada alteração de código ao requisito que a justifica. Regras:
+This project ties every code change to the requirement that justifies it. Rules:
 
-1. **Antes de editar qualquer arquivo**, decomponha o pedido do usuário chamando \`mcp__trace__graph_create\`
-   (passe o prompt literal em \`prompt_text\`; um nó por requisito, com \`depends_on\` e \`scope\`). Se o pedido
-   muda algo já combinado, use \`graph_amend\`.
-   O \`scope\` lista, em globs, os arquivos que o nó pode tocar (ex.: \`["src/auth/**", "test/auth/**"]\`). Editar
-   fora dele é sinalizado ao usuário (ou bloqueado). Se precisar de outro arquivo, ative o nó certo ou proponha
-   ampliar o escopo com \`graph_amend\` e espere a aprovação.
-2. O resultado é uma **proposta pendente**. Pare, diga ao usuário qual proposta aguarda aprovação e **não edite
-   nada**. Só o usuário aprova (\`trace approve PRn\` num terminal dele). Você não pode nem deve tentar aprovar.
-3. Com o nó aprovado, chame \`node_activate\` (com o \`session_id\` informado no início da sessão) antes de cada
-   grupo de edições. Edit/Write são bloqueados sem um nó ativo.
-4. Se o trabalho exigir algo fora do grafo, proponha um nó \`kind: "implicit"\` via \`graph_amend\` **antes** de editar.
-5. Ao terminar um nó, chame \`node_set_status\` com \`done\`. Se uma alteração ficou sem nó, use \`change_annotate\`.
-6. Não use o shell para tocar em \`.trace/\` nem para aprovar/rejeitar propostas.
+1. **Before editing any file**, break the user's request down by calling \`mcp__trace__graph_create\`
+   (pass the literal prompt in \`prompt_text\`; one node per requirement, with \`depends_on\` and \`scope\`). If the
+   request changes something already agreed, use \`graph_amend\`.
+   \`scope\` lists, as globs, the files the node may touch (e.g. \`["src/auth/**", "test/auth/**"]\`). Editing
+   outside it is flagged to the user (or blocked). If you need another file, activate the right node or propose
+   widening the scope with \`graph_amend\` and wait for approval.
+2. The result is a **pending proposal**. Stop, tell the user which proposal awaits approval and **do not edit
+   anything**. Only the user approves (\`trace approve PRn\` in their own terminal). You cannot and must not try to approve.
+3. With the node approved, call \`node_activate\` (with the \`session_id\` given at the start of the session) before each
+   group of edits. Edit/Write are blocked without an active node.
+4. If the work needs something outside the graph, propose a \`kind: "implicit"\` node via \`graph_amend\` **before** editing.
+5. When a node is finished, call \`node_set_status\` with \`done\`. If a change ended up with no node, use \`change_annotate\`.
+6. Do not use the shell to touch \`.trace/\` or to approve/reject proposals.
 ${CLAUDE_MD_END}
 `;
 

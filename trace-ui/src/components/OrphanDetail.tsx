@@ -23,10 +23,10 @@ function AssignRow({ change, index, onAssign }: { change: GraphChange; index: Gr
         <select
           value={nodeId}
           onChange={(e) => setNodeId(e.target.value)}
-          aria-label={`Requisito para ${change.file}`}
+          aria-label={`Requirement for ${change.file}`}
           className="min-w-0 flex-1 rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-900"
         >
-          <option value="">Isto foi pedido por…</option>
+          <option value="">This was requested by…</option>
           {options.map((n) => <option key={n.id} value={n.id}>{n.id} — {n.title}</option>)}
         </select>
         <Button
@@ -38,7 +38,7 @@ function AssignRow({ change, index, onAssign }: { change: GraphChange; index: Gr
             setBusy(false);
           }}
         >
-          Atribuir
+          Assign
         </Button>
       </div>
       {err && <ErrorNote>{err}</ErrorNote>}
@@ -51,13 +51,13 @@ export function OrphanDetail({ index, onAssign, onOpenViewer, onReview }: Props)
   return (
     <div className="space-y-4">
       <header className="space-y-1">
-        <h2 className="text-lg font-semibold">Mudanças sem requisito</h2>
+        <h2 className="text-lg font-semibold">Changes with no requirement</h2>
         <p className="text-sm text-zinc-600 dark:text-zinc-300">
-          Alterações que nenhum nó aprovado justifica: a IA fez algo que você não pediu, ou o pedido faltou no grafo. Se for legítimo, atribua ao requisito certo.
+          Changes that no approved node justifies: the AI did something you did not ask for, or the request is missing from the graph. If it is legitimate, assign it to the right requirement.
         </p>
       </header>
       {changes.length === 0 ? (
-        <Empty>Nenhuma. Tudo o que mudou está ligado a um requisito.</Empty>
+        <Empty>None. Everything that changed is tied to a requirement.</Empty>
       ) : (
         <div className="space-y-2">
           {changes.map((c, i) => (
@@ -66,7 +66,7 @@ export function OrphanDetail({ index, onAssign, onOpenViewer, onReview }: Props)
               change={c}
               defaultOpen={i === 0}
               onReview={onReview}
-              onOpenEditor={(id) => onOpenViewer(changes, id, "Mudanças sem requisito")}
+              onOpenEditor={(id) => onOpenViewer(changes, id, "Changes with no requirement")}
               footer={<AssignRow change={c} index={index} onAssign={onAssign} />}
             />
           ))}

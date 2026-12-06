@@ -39,10 +39,10 @@ describe("MCP tools", () => {
 
   it("graph_create makes a pending proposal and refuses activation until approved", async () => {
     const r = await call("graph_create", {
-      prompt_text: "login com JWT",
+      prompt_text: "JWT login",
       new_nodes: [
-        { ref: "a", title: "Modelo de usuário" },
-        { ref: "b", title: "Endpoint de login", depends_on: ["a"] },
+        { ref: "a", title: "User model" },
+        { ref: "b", title: "Login endpoint", depends_on: ["a"] },
       ],
     });
     expect(r.data).toMatchObject({ proposal_id: "PR1", node_ids: { a: "R1", b: "R2" } });

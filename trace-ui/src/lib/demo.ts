@@ -15,9 +15,9 @@ const spanOf = (text: string, phrase: string): [number, number] => {
   const i = text.indexOf(phrase);
   return [i, i + phrase.length];
 };
-const PROMPT = "Crie login com JWT: endpoint POST /login que retorna token, com senha em bcrypt. Depois adicione refresh token.";
+const PROMPT = "Create a JWT login: a POST /login endpoint that returns a token, with the password in bcrypt. Then add a refresh token.";
 
-const PROMPT2 = "Também aceite login via OAuth do GitHub, e troque o refresh token por cookie httpOnly.";
+const PROMPT2 = "Also accept GitHub OAuth login, and replace the refresh token with an httpOnly cookie.";
 
 export const demoGraph: ExportedGraph = {
   schema_version: 1,
@@ -32,16 +32,16 @@ export const demoGraph: ExportedGraph = {
     { id: "PR2", prompt_id: "P2", status: "pending", created_at: T(20), decided_at: null },
   ],
   nodes: [
-    node("R1", "Modelo de usuário com senha em bcrypt", "done", [], { scope: ["src/auth/**", "src/db/users.ts"], acceptance: ["senha nunca é guardada em texto", "email único"], prompt_span: spanOf(PROMPT, "senha em bcrypt") }),
-    node("R2", "Endpoint POST /login retorna JWT", "in_progress", ["R1"], { scope: ["src/routes/**", "src/auth/**"], description: "Valida credenciais e devolve um token assinado.", acceptance: ["401 com senha errada", "token expira em 15 min"], prompt_span: spanOf(PROMPT, "endpoint POST /login que retorna token") }),
-    node("R3", "Refresh token", "approved", ["R2"], { prompt_span: spanOf(PROMPT, "adicione refresh token") }),
-    node("R4", "Tipos compartilhados de auth", "done", [], { kind: "implicit", description: "Necessário para tipar o payload do JWT." }),
-    node("R5", "Login via OAuth do GitHub", "proposed", ["R2"], { scope: ["src/auth/oauth/**", "src/routes/oauth.ts"], prompt_id: "P2", proposal_id: "PR2", prompt_span: spanOf(PROMPT2, "login via OAuth do GitHub") }),
-    node("R6", "Refresh token em cookie httpOnly", "proposed", ["R3"], { prompt_id: "P2", proposal_id: "PR2", prompt_span: spanOf(PROMPT2, "troque o refresh token por cookie httpOnly") }),
-    node("R7", "Limite de tentativas", "rejected", ["R2"], { kind: "constraint" }),
+    node("R1", "User model with bcrypt password", "done", [], { scope: ["src/auth/**", "src/db/users.ts"], acceptance: ["password is never stored in plain text", "unique email"], prompt_span: spanOf(PROMPT, "password in bcrypt") }),
+    node("R2", "POST /login endpoint returns a JWT", "in_progress", ["R1"], { scope: ["src/routes/**", "src/auth/**"], description: "Validates credentials and returns a signed token.", acceptance: ["401 on wrong password", "token expires in 15 min"], prompt_span: spanOf(PROMPT, "POST /login endpoint that returns a token") }),
+    node("R3", "Refresh token", "approved", ["R2"], { prompt_span: spanOf(PROMPT, "add a refresh token") }),
+    node("R4", "Shared auth types", "done", [], { kind: "implicit", description: "Needed to type the JWT payload." }),
+    node("R5", "GitHub OAuth login", "proposed", ["R2"], { scope: ["src/auth/oauth/**", "src/routes/oauth.ts"], prompt_id: "P2", proposal_id: "PR2", prompt_span: spanOf(PROMPT2, "GitHub OAuth login") }),
+    node("R6", "Refresh token in an httpOnly cookie", "proposed", ["R3"], { prompt_id: "P2", proposal_id: "PR2", prompt_span: spanOf(PROMPT2, "replace the refresh token with an httpOnly cookie") }),
+    node("R7", "Attempt limit", "rejected", ["R2"], { kind: "constraint" }),
   ],
   revisions: [
-    { id: "V1", node_id: "R3", proposal_id: "PR2", action: "update", title: "Refresh token rotativo", description: null, depends_on: null, acceptance: ["invalida o token anterior a cada uso"], scope: null, reason: null, superseded_by: null, state: "pending", created_at: T(20) },
+    { id: "V1", node_id: "R3", proposal_id: "PR2", action: "update", title: "Rotating refresh token", description: null, depends_on: null, acceptance: ["invalidates the previous token on every use"], scope: null, reason: null, superseded_by: null, state: "pending", created_at: T(20) },
   ],
   changes: [
     change("C1", "R1", "src/auth/user.ts", "--- a/src/auth/user.ts\n+++ b/src/auth/user.ts\n@@ -1,4 +1,9 @@\n export interface User {\n   id: string;\n-  password: string;\n+  email: string;\n+  passwordHash: string;\n }\n+\n+export async function hash(pw: string) {\n+  return bcrypt.hash(pw, 12);\n+}\n", { tool: "Edit", operation: "modify", attribution: "declared", rationale: "Hash em vez de texto puro", has_content: true , reviewed_at: T(11) }),

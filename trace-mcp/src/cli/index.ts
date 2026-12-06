@@ -106,7 +106,7 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
         for (const n of d.new_nodes) {
           L.push(`  ${n.id} [${n.status}] (${n.kind}) ${n.title}${n.depends_on.length ? `  <- ${n.depends_on.join(", ")}` : ""}`);
           if (n.description) L.push(`      ${n.description}`);
-          if (n.scope.length) L.push(`      escopo: ${n.scope.join(", ")}`);
+          if (n.scope.length) L.push(`      scope: ${n.scope.join(", ")}`);
           for (const a of n.acceptance) L.push(`      ✓ ${a}`);
         }
         if (d.revisions.length) L.push("", "Amendments:");
@@ -120,7 +120,7 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
             if (r.description !== null) L.push(`      description: ${cur?.description || "(empty)"} -> ${r.description}`);
             if (r.acceptance) L.push(`      acceptance: ${JSON.stringify(r.acceptance)}`);
             if (r.depends_on) L.push(`      depends_on: [${cur?.depends_on.join(", ")}] -> [${r.depends_on.join(", ")}]`);
-            if (r.scope) L.push(`      escopo: [${cur?.scope.join(", ")}] -> [${r.scope.join(", ")}]`);
+            if (r.scope) L.push(`      scope: [${cur?.scope.join(", ")}] -> [${r.scope.join(", ")}]`);
           }
         }
         return L.join("\n") + "\n";
@@ -195,7 +195,7 @@ function dispatch(argv: string[], repo: TraceRepo, io: CliIo): number {
           ? list
               .map(
                 (c) =>
-                  `${pad(c.id, 5)} ${pad(c.node_id ?? "-", 5)} ${pad(c.attribution, 12)} ${pad(c.tool, 9)} ${c.file}  [${c.session_id}]${c.out_of_scope ? "  ⚠ fora do escopo" : ""}${c.reviewed_at ? "  ✓ revisada" : ""}` +
+                  `${pad(c.id, 5)} ${pad(c.node_id ?? "-", 5)} ${pad(c.attribution, 12)} ${pad(c.tool, 9)} ${c.file}  [${c.session_id}]${c.out_of_scope ? "  ⚠ out of scope" : ""}${c.reviewed_at ? "  ✓ reviewed" : ""}` +
                   (values.patch ? `\n${c.patch}` : ""),
               )
               .join("\n") + "\n"

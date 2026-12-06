@@ -29,7 +29,7 @@ function RequirementNode({ data, selected }: NodeProps<RequirementFlowNode>) {
         <KindTag kind={node.kind} />
         {review !== "none" && (
           <span
-            title={`${stats.reviewed} de ${stats.changes} diffs revisados`}
+            title={`${stats.reviewed} of ${stats.changes} diffs reviewed`}
             className={cx(
               "ml-auto rounded px-1.5 font-mono text-[10px] font-semibold",
               review === "done"
@@ -41,7 +41,7 @@ function RequirementNode({ data, selected }: NodeProps<RequirementFlowNode>) {
           </span>
         )}
         {sessions.length > 0 && (
-          <span title={`Sessão ativa: ${sessions.join(", ")}`} className={cx("flex items-center gap-1 text-[10px] text-indigo-600 dark:text-indigo-300", review === "none" && "ml-auto")}>
+          <span title={`Active session: ${sessions.join(", ")}`} className={cx("flex items-center gap-1 text-[10px] text-indigo-600 dark:text-indigo-300", review === "none" && "ml-auto")}>
             <span className="size-2 animate-pulse rounded-full bg-indigo-500" />
             {sessions.length > 1 ? sessions.length : ""}
           </span>
@@ -50,14 +50,14 @@ function RequirementNode({ data, selected }: NodeProps<RequirementFlowNode>) {
       <p className={cx("mt-1 line-clamp-2 text-[13px] font-medium leading-snug", style.inactive && "line-through")}>{node.title}</p>
       <p className="mt-1 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
         {stats.changes === 0 ? (
-          "sem mudanças"
+          "no changes"
         ) : (
           <>
-            {stats.changes} mud. · {stats.files} arq. · <span className="text-emerald-600 dark:text-emerald-400">+{stats.added}</span>{" "}
+            {stats.changes} chg. · {stats.files} files · <span className="text-emerald-600 dark:text-emerald-400">+{stats.added}</span>{" "}
             <span className="text-rose-600 dark:text-rose-400">−{stats.removed}</span>
             {stats.outOfScope > 0 && (
-              <span className="ml-1.5 font-semibold text-amber-600 dark:text-amber-400" title={`${stats.outOfScope} mudança(s) fora do escopo deste requisito`}>
-                ⚠ {stats.outOfScope} fora
+              <span className="ml-1.5 font-semibold text-amber-600 dark:text-amber-400" title={`${stats.outOfScope} change(s) outside this requirement's scope`}>
+                ⚠ {stats.outOfScope} out
               </span>
             )}
           </>

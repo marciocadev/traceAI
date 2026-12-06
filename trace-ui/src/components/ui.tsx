@@ -82,8 +82,8 @@ export function ErrorNote({ children }: { children: ReactNode }) {
 export function ReviewButton({
   reviewed,
   onToggle,
-  labelOn = "Marcar revisado",
-  labelOff = "✓ Revisado",
+  labelOn = "Mark reviewed",
+  labelOff = "✓ Reviewed",
   className,
 }: {
   reviewed: boolean;
@@ -96,12 +96,12 @@ export function ReviewButton({
   const [error, setError] = useState<string | null>(null);
   return (
     <span className="inline-flex items-center gap-1.5">
-      {error && <span role="alert" className="text-[11px] text-rose-600 dark:text-rose-300" title={error}>falhou</span>}
+      {error && <span role="alert" className="text-[11px] text-rose-600 dark:text-rose-300" title={error}>failed</span>}
       <button
         type="button"
         disabled={busy}
         aria-pressed={reviewed}
-        title={reviewed ? "Clique para desfazer a revisão" : "Marcar este diff como revisado por você"}
+        title={reviewed ? "Click to undo the review" : "Mark this diff as reviewed by you"}
         onClick={async () => {
           setBusy(true);
           setError(await onToggle());

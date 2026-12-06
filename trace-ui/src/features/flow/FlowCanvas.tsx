@@ -56,8 +56,8 @@ export function FlowCanvas({ index, selectedId, showInactive, onlyUnreviewed, on
       <Panel position="top-left">
         <div className="space-y-1">
           {([
-            [showInactive, onToggleInactive, "Mostrar removidos e rejeitados"],
-            [onlyUnreviewed, onToggleUnreviewed, "Destacar só o que falta revisar"],
+            [showInactive, onToggleInactive, "Show dropped and rejected"],
+            [onlyUnreviewed, onToggleUnreviewed, "Highlight only what is left to review"],
           ] as const).map(([checked, toggle, label]) => (
             <label key={label} className="flex cursor-pointer items-center gap-2 rounded-md border border-zinc-200 bg-white/90 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur dark:border-zinc-700 dark:bg-zinc-900/90">
               <input type="checkbox" checked={checked} onChange={(e) => toggle(e.target.checked)} />

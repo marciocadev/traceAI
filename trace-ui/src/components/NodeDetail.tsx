@@ -29,29 +29,29 @@ export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer,
           <span className="font-mono text-sm font-bold text-zinc-500 dark:text-zinc-400">{node.id}</span>
           <StatusBadge status={node.status} />
           <KindTag kind={node.kind} />
-          {sessions.length > 0 && <span className="text-xs text-indigo-600 dark:text-indigo-300">● sessão ativa</span>}
+          {sessions.length > 0 && <span className="text-xs text-indigo-600 dark:text-indigo-300">● active session</span>}
         </div>
         <h2 className="text-lg font-semibold leading-snug">{node.title}</h2>
         {node.status === "proposed" && (
           <div className="flex items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-400/10 dark:text-amber-200">
-            Aguardando sua aprovação. O código não pode ser escrito para este nó até lá.
-            <Button onClick={onGoProposals} className="shrink-0 py-1 text-xs">Ver proposta</Button>
+            Waiting for your approval. No code can be written for this node until then.
+            <Button onClick={onGoProposals} className="shrink-0 py-1 text-xs">View proposal</Button>
           </div>
         )}
       </header>
 
-      <Section title={`Do pedido (${node.prompt_id})`}>
+      <Section title={`From the request (${node.prompt_id})`}>
         <PromptQuote prompt={prompt} span={node.prompt_span} />
       </Section>
 
       {node.description && (
-        <Section title="Descrição">
+        <Section title="Description">
           <p className="whitespace-pre-wrap text-sm text-zinc-700 dark:text-zinc-300">{node.description}</p>
         </Section>
       )}
 
       {node.acceptance.length > 0 && (
-        <Section title="Critérios de aceite">
+        <Section title="Acceptance criteria">
           <ul className="space-y-1 text-sm">
             {node.acceptance.map((a, i) => (
               <li key={i} className="flex gap-2"><span className="text-zinc-400">☐</span>{a}</li>
@@ -60,9 +60,9 @@ export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer,
         </Section>
       )}
 
-      <Section title="Escopo de arquivos">
+      <Section title="File scope">
         {node.scope.length === 0 ? (
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">Sem restrição: este requisito pode tocar em qualquer arquivo.</p>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">No restriction: this requirement may touch any file.</p>
         ) : (
           <ul className="flex flex-wrap gap-1.5">
             {node.scope.map((g) => (
@@ -72,29 +72,29 @@ export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer,
         )}
         {stats && stats.outOfScope > 0 && (
           <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-400/10 dark:text-amber-200">
-            ⚠ {stats.outOfScope} mudança(s) abaixo estão fora deste escopo.
+            ⚠ {stats.outOfScope} change(s) below are outside this scope.
           </p>
         )}
       </Section>
 
       {(node.depends_on.length > 0 || dependents.length > 0) && (
-        <Section title="Relações">
+        <Section title="Relations">
           <div className="space-y-1.5 text-xs">
             {node.depends_on.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="w-24 shrink-0 text-zinc-500">depende de</span>
+                <span className="w-24 shrink-0 text-zinc-500">depends on</span>
                 {node.depends_on.map((d) => <NodeChip key={d} id={d} node={index.nodeById.get(d)} onClick={onSelect} />)}
               </div>
             )}
             {dependents.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="w-24 shrink-0 text-zinc-500">bloqueia</span>
+                <span className="w-24 shrink-0 text-zinc-500">blocks</span>
                 {dependents.map((d) => <NodeChip key={d} id={d} node={index.nodeById.get(d)} onClick={onSelect} />)}
               </div>
             )}
             {node.superseded_by && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="w-24 shrink-0 text-zinc-500">substituído por</span>
+                <span className="w-24 shrink-0 text-zinc-500">superseded by</span>
                 <NodeChip id={node.superseded_by} node={index.nodeById.get(node.superseded_by)} onClick={onSelect} />
               </div>
             )}
@@ -103,12 +103,12 @@ export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer,
       )}
 
       {revisions.length > 0 && (
-        <Section title="Revisões">
+        <Section title="Revisions">
           <ul className="space-y-1 text-xs text-zinc-600 dark:text-zinc-300">
             {revisions.map((r) => (
               <li key={r.id}>
-                <span className="font-mono">{r.proposal_id}</span> · {r.action === "drop" ? "remoção" : "alteração"} ·{" "}
-                <span className={r.state === "pending" ? "text-amber-600 dark:text-amber-300" : ""}>{{ pending: "pendente", applied: "aplicada", rejected: "rejeitada" }[r.state]}</span>
+                <span className="font-mono">{r.proposal_id}</span> · {r.action === "drop" ? "removal" : "update"} ·{" "}
+                <span className={r.state === "pending" ? "text-amber-600 dark:text-amber-300" : ""}>{{ pending: "pending", applied: "applied", rejected: "rejected" }[r.state]}</span>
               </li>
             ))}
           </ul>
@@ -116,14 +116,14 @@ export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer,
       )}
 
       <Section
-        title={`Mudanças geradas (${changes.length})`}
+        title={`Generated changes (${changes.length})`}
         aside={
           stats && (
             <span className="flex items-center gap-2 font-mono text-[11px] text-zinc-500">
-              <span>{stats.files} arq. · +{stats.added} −{stats.removed}</span>
+              <span>{stats.files} files · +{stats.added} −{stats.removed}</span>
               {stats.changes > 0 && (
                 <span className={stats.reviewed === stats.changes ? "text-emerald-600 dark:text-emerald-400" : "text-sky-700 dark:text-sky-300"}>
-                  {stats.reviewed} de {stats.changes} revisados
+                  {stats.reviewed} of {stats.changes} reviewed
                 </span>
               )}
             </span>
@@ -131,12 +131,12 @@ export function NodeDetail({ node, index, onSelect, onGoProposals, onOpenViewer,
         }
       >
         {changes.length === 0 ? (
-          <Empty>Este nó ainda não gerou nenhuma alteração de código.</Empty>
+          <Empty>This node has not generated any code changes yet.</Empty>
         ) : (
           <div className="space-y-2">
             {stats && stats.reviewed < stats.changes && (
               <div className="flex justify-end">
-                <ReviewButton reviewed={false} labelOn={`Revisar tudo (${stats.changes - stats.reviewed})`} onToggle={() => onReviewNode(node.id)} />
+                <ReviewButton reviewed={false} labelOn={`Review all (${stats.changes - stats.reviewed})`} onToggle={() => onReviewNode(node.id)} />
               </div>
             )}
             {changes.map((c, i) => (

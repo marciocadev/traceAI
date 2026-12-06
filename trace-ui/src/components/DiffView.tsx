@@ -48,9 +48,9 @@ interface ChangeCardProps {
 }
 
 const NO_CONTENT = {
-  binary: "arquivo binário",
-  too_large: "arquivo grande demais",
-  sensitive: "arquivo sensível: conteúdo não guardado",
+  binary: "binary file",
+  too_large: "file too large",
+  sensitive: "sensitive file: content not stored",
 } as const;
 
 export function ChangeCard({ change, defaultOpen = false, footer, onOpenEditor, onReview }: ChangeCardProps) {
@@ -71,11 +71,11 @@ export function ChangeCard({ change, defaultOpen = false, footer, onOpenEditor, 
             <span className="font-mono text-rose-600 dark:text-rose-400">−{removed}</span>
             <span>{ATTRIBUTION_LABEL[change.attribution]}</span>
             {change.out_of_scope && (
-              <span className="rounded bg-amber-100 px-1.5 font-semibold text-amber-800 dark:bg-amber-400/15 dark:text-amber-300" title="Este arquivo está fora do escopo declarado do requisito">
-                fora do escopo
+              <span className="rounded bg-amber-100 px-1.5 font-semibold text-amber-800 dark:bg-amber-400/15 dark:text-amber-300" title="This file is outside the requirement's declared scope">
+                out of scope
               </span>
             )}
-            {change.tool === "Bash-reconciled" && <span title="Detectada no fim do turno, fora de Edit/Write">via shell</span>}
+            {change.tool === "Bash-reconciled" && <span title="Detected at the end of the turn, outside Edit/Write">via shell</span>}
             <span>{timeAgo(change.ts)}</span>
           </span>
         </span>
@@ -85,8 +85,8 @@ export function ChangeCard({ change, defaultOpen = false, footer, onOpenEditor, 
           <ReviewButton
             reviewed={change.reviewed_at !== null}
             onToggle={() => onReview(change.id, change.reviewed_at === null)}
-            labelOn="Revisar"
-            labelOff="✓ Revisado"
+            labelOn="Review"
+            labelOff="✓ Reviewed"
           />
         </div>
       )}
@@ -100,10 +100,10 @@ export function ChangeCard({ change, defaultOpen = false, footer, onOpenEditor, 
                 type="button"
                 disabled={!change.has_content}
                 onClick={() => onOpenEditor(change.id)}
-                title={change.has_content ? "Abrir o arquivo completo no editor" : change.content_skipped ? NO_CONTENT[change.content_skipped] : "Conteúdo completo não guardado para esta mudança"}
+                title={change.has_content ? "Open the full file in the editor" : change.content_skipped ? NO_CONTENT[change.content_skipped] : "Full content not stored for this change"}
                 className="shrink-0 rounded-md border border-zinc-300 px-2 py-0.5 text-xs font-medium hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
               >
-                Abrir no editor ↗
+                Open in editor ↗
               </button>
             )}
           </div>
