@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { isCopilot, normalizeInput, runHook } from "../src/hooks/run.js";
+import { isCopilot, normalizeInput, patchFiles, runHook } from "../src/hooks/run.js";
+import { readSessionPointer } from "../src/session-pointer.js";
 import type { HookEvent } from "../src/hooks/handlers.js";
 import { openDb } from "../src/store/db.js";
 import { TraceRepo } from "../src/store/repo.js";
@@ -122,6 +123,41 @@ describe("GitHub Copilot CLI (through .claude/settings.json)", () => {
     expect(open.json).toEqual({ permissionDecision: "allow" });
     const strict = fire("pre-tool-use", "PreToolUse", { tool_name: "Edit", tool_input: { path: "src/a.ts" } }, { TRACE_STRICT: "1" });
     expect(strict.json).toMatchObject({ permissionDecision: "deny" });
+  });
+
+  it("reads the files of an apply_patch text", () => {
+    expect(patchFiles("*** Begin Patch\n*** Add File: n.ts\n+x\n*** Update File: a.ts\n*** Move to: b.ts\n@@\n-1\n+2\n*** Delete File: d.ts\n*** End Patch\n")).toEqual(["n.ts", "a.ts", "b.ts", "d.ts"]);
+  });
+
+  it("gates and records an edit sent as an apply_patch text (its edit tool, seen in a real session), one change per file", () => {
+    const patch = "*** Begin Patch\n*** Update File: src/a.ts\n@@\n-export const a = 1;\n+export const a = 2;\n*** Add File: src/n.ts\n+export const n = 1;\n*** End Patch\n";
+    const call = (event: HookEvent, name: string) => fire(event, name, { tool_name: "Edit", tool_input: patch, tool_use_id: "custom_call_1" });
+    expect(call("pre-tool-use", "PreToolUse").json).toMatchObject({ permissionDecision: "deny" });
+    const node = working();
+    expect(call("pre-tool-use", "PreToolUse").json).toEqual({ permissionDecision: "allow" });
+    write("src/a.ts", "export const a = 2;\n");
+    write("src/n.ts", "export const n = 1;\n");
+    const post = call("post-tool-use", "PostToolUse");
+    expect(String(post.json?.["additionalContext"])).toMatch(/src\/a\.ts\) recorded on R\d[\s\S]*src\/n\.ts\) recorded on R\d/);
+    const changes = repo().listChanges({});
+    expect(changes).toMatchObject([
+      { file: "src/a.ts", node_id: node, operation: "modify" },
+      { file: "src/n.ts", node_id: node, operation: "create" },
+    ]);
+    expect(changes[0]!.patch).toContain("+export const a = 2;");
+    call("post-tool-use", "PostToolUse"); // the same call again: recorded once (idempotent on the per-file id)
+    expect(repo().listChanges({})).toHaveLength(2);
+  });
+
+  it("an apply_patch touching .trace/ is denied", () => {
+    working();
+    const r = fire("pre-tool-use", "PreToolUse", { tool_name: "Edit", tool_input: "*** Begin Patch\n*** Add File: .trace/x\n+1\n*** End Patch\n", tool_use_id: "c2" });
+    expect(r.json).toMatchObject({ permissionDecision: "deny" });
+  });
+
+  it("session start notes the session's project for a plugin MCP server that cannot see it", () => {
+    fire("session-start", "SessionStart", { source: "startup" });
+    expect(readSessionPointer(SID)).toBe(dir);
   });
 
   it("leaves Claude Code's own output untouched", () => {

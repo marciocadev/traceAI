@@ -175,7 +175,7 @@ It needs the `claude` CLI installed and signed in. The app finds it through your
 | --- | --- | --- | --- |
 | Claude Code | **gated** | plugin, or `trace init` | gated · Claude Code |
 | Grok Build (formerly Cursor) | **gated** | plugin (local), or `trace init --agents` | gated · grok-build |
-| GitHub Copilot CLI | **gated** | `trace init` | gated · copilot-cli |
+| GitHub Copilot CLI | **gated** | plugin, or `trace init` | gated · copilot-cli |
 | OpenAI Codex CLI | audit | `trace init --agents` | audit only · codex… |
 | Gemini CLI | audit | `trace init --agents` | audit only · gemini… |
 
@@ -211,9 +211,22 @@ The plugin's server finds the project from the workspace root Grok Build reports
 
 ### GitHub Copilot CLI
 
+**As a plugin** (no `trace init`; tracing is opt-in per project, as with the Claude Code plugin). Copilot CLI installs Claude Code plugins, so it is the same plugin:
+
+```bash
+copilot plugin marketplace add marciocadev/traceAI
+copilot plugin install trace@traceai
+```
+
+Then, in a project, say "use trace on this project". The plugin's MCP server starts in the plugin's folder and Copilot does not tell it the project, so trace's session start hook notes the session's project (in `~/.cache/trace/sessions`) and the server finds it from the session id the agent passes to its first trace tool call. Update with `copilot plugin update trace@traceai`.
+
+**Per project, without the plugin**:
+
 1. In the project: `trace init`. Copilot CLI reads the same files as Claude Code: the MCP server in `.mcp.json`, the rules in `CLAUDE.md` (and `AGENTS.md`) and the hooks in `.claude/settings.json`. Installing trace only as a Claude Code plugin is not enough here, since the plugin writes no project files.
 2. Start `copilot` in the project and **confirm folder trust** on the first launch: without it, Copilot skips the project's MCP servers and hooks. `copilot mcp list` should show `trace`.
 3. Ask for something. Edits are denied until you approve; the session shows as **gated · copilot-cli**, and Copilot continues by itself after your approval.
+
+Use the plugin or `trace init` in a project, not both: the hooks would run twice.
 
 ### OpenAI Codex CLI
 

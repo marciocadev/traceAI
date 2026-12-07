@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { AuditWatcher, auditSessionId, auditWanted } from "./audit.js";
 import { ensureEnabled } from "./enable.js";
+import { readSessionPointer } from "./session-pointer.js";
 import { loadConfig } from "./store/config.js";
 import { openDb } from "./store/db.js";
 import { resolveProject } from "./store/project.js";
@@ -26,12 +27,22 @@ const preferRoots = process.env["TRACE_PROJECT_FROM_ROOTS"] === "1";
 
 for (const w of loadConfig(loc.projectDir).warnings) console.error(`trace-mcp: ignoring bad config: ${w}`);
 
-function setProject(dir: string): void {
+function setProject(dir: string, how: string): void {
   loc = resolveProject({ dir });
   const loaded = loadConfig(loc.projectDir);
   config = loaded.config;
   for (const w of loaded.warnings) console.error(`trace-mcp: ignoring bad config: ${w}`);
-  console.error(`trace-mcp: project ${loc.projectDir} (from the client's workspace roots)`);
+  console.error(`trace-mcp: project ${loc.projectDir} (${how})`);
+}
+
+/** A server still without its project (in the plugin folder) takes it from the session the agent names. */
+function locate(sessionId: string): void {
+  if (opened || !isPluginRoot(loc.projectDir)) return;
+  const dir = readSessionPointer(sessionId);
+  if (dir && !isPluginRoot(dir) && existsSync(dir)) {
+    setProject(dir, `from session ${sessionId}`);
+    if (audit && existsSync(loc.dbPath)) open();
+  }
 }
 
 // The database is opened on first use, not at startup: as a plugin this server runs in every project, and
@@ -42,7 +53,8 @@ const open = (): TraceRepo => {
     if (locating) throw new Error("trace is still asking the agent which folder is the project; retry the call");
     if (isPluginRoot(loc.projectDir)) {
       throw new Error(
-        "trace could not tell which folder is the project (the server runs in the plugin's folder and the agent gave no workspace root). Set TRACE_PROJECT_DIR for the trace MCP server.",
+        'trace does not know this session\'s project yet (the agent started the server in the plugin\'s folder). Call again with session_id set to the id announced at session start ("trace session_id: <id>"). ' +
+          "If there was none, trace is not on in this project: say \"use trace on this project\", or set TRACE_PROJECT_DIR for the trace MCP server.",
       );
     }
     if (ensureEnabled(loc.projectDir)) console.error(`trace-mcp: tracing enabled in ${loc.projectDir}`);
@@ -87,7 +99,9 @@ function startAudit(): void {
 
 /** An id the agent passed belongs to a session its hooks registered: that session gates it, so stop auditing. */
 function promote(sessionId: string): boolean {
-  if (!audit || !opened) return false;
+  if (!audit) return false;
+  if (!opened && existsSync(loc.dbPath)) open();
+  if (!opened) return false;
   const known = opened.listSessions().find((s) => s.id === sessionId);
   if (!known || known.mode !== "gated") return false;
   auditScan(false); // what was seen until now stays with the audit session
@@ -112,6 +126,10 @@ function shutdown(): void {
 }
 const repo = new Proxy({} as TraceRepo, {
   get: (_t, prop) => {
+    // `repo.method(args)` reads the method before evaluating args, and args may locate the project (resolve →
+    // locate): open on the call, not on the read.
+    const method = (TraceRepo.prototype as unknown as Record<PropertyKey, unknown>)[prop];
+    if (typeof method === "function") return (...a: unknown[]) => (method as (...x: unknown[]) => unknown).apply(open(), a);
     const r = open();
     const v = Reflect.get(r, prop, r) as unknown;
     return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(r) : v;
@@ -119,7 +137,7 @@ const repo = new Proxy({} as TraceRepo, {
 });
 const server = createServer(repo, {
   criteriaVerifier: config.criteriaVerifier,
-  audit: { session: () => audit?.id, flush: () => auditScan(false), promote },
+  audit: { session: () => audit?.id, flush: () => auditScan(false), promote, locate },
 });
 /** The first file:// workspace root the client declares, or null. */
 async function workspaceRoot(): Promise<string | null> {
@@ -134,7 +152,7 @@ server.server.oninitialized = () => {
     locating = true;
     workspaceRoot()
       .then((dir) => {
-        if (dir && !isPluginRoot(dir)) setProject(dir);
+        if (dir && !isPluginRoot(dir)) setProject(dir, "from the client's workspace roots");
       })
       .catch((e: unknown) => console.error(`trace-mcp: could not read the client's workspace roots: ${(e as Error).message}`))
       .finally(() => {

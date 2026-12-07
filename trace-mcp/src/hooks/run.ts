@@ -5,6 +5,7 @@ import { loadConfig } from "../store/config.js";
 import { openDb } from "../store/db.js";
 import { resolveProject, type ProjectLocation } from "../store/project.js";
 import { TraceRepo } from "../store/repo.js";
+import { writeSessionPointer } from "../session-pointer.js";
 import { flushFallback, reportFailure } from "./errors.js";
 import { handle, type HookEvent, type HookInput, type HookResult } from "./handlers.js";
 
@@ -43,7 +44,25 @@ export const isCopilot = (raw: Json): boolean => typeof raw["timestamp"] === "st
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 
+/**
+ * The files an apply_patch text touches (`*** Add File:`, `*** Update File:`, `*** Delete File:`, `*** Move to:`), in
+ * order and without repeats. Copilot CLI sends its edit tool's input as such a text (seen in a real session).
+ */
+export function patchFiles(text: string): string[] {
+  const files: string[] = [];
+  for (const m of text.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$|^\*\*\* Move to: (.+?)\s*$/gm)) {
+    const f = m[1] ?? m[2];
+    if (f && !files.includes(f)) files.push(f);
+  }
+  return files;
+}
+
 function copilotInput(raw: Json): Json {
+  if (typeof raw["tool_input"] === "string") {
+    // An apply_patch text: one edit per file it names (runHookInner splits them).
+    const files = patchFiles(raw["tool_input"]);
+    return { ...raw, agent: "copilot-cli", tool_input: { patch: raw["tool_input"] }, ...(files.length ? { patch_files: files } : {}) };
+  }
   const ti = (raw["tool_input"] && typeof raw["tool_input"] === "object" ? raw["tool_input"] : {}) as Json;
   // Its edit tools name the file `path` and the strings old_str/new_str: give them the names the handlers read.
   const path = typeof ti["file_path"] === "string" ? ti["file_path"] : typeof ti["path"] === "string" ? ti["path"] : undefined;
@@ -139,13 +158,23 @@ function runHookInner(event: HookEvent, stdin: string, env: NodeJS.ProcessEnv): 
     const input = normalizeInput(JSON.parse(stdin) as Json) as unknown as HookInput;
     sessionId = typeof input.session_id === "string" ? input.session_id : null;
     loc = resolveProject({ cwd: input.cwd, env });
+    // Even before tracing is on: "use trace on this project" goes through a server that may only learn its project here.
+    let pointerError = "";
+    if (event === "session-start" && sessionId) {
+      try {
+        writeSessionPointer(sessionId, loc.projectDir, env);
+      } catch (e) {
+        pointerError = `trace-hook: could not note the session's project for the MCP server: ${(e as Error).message}\n`;
+      }
+    }
     if (!isEnabled(loc.projectDir)) return { exitCode: 0 }; // not a traced project: stay out of the way
     const loaded = loadConfig(loc.projectDir, env);
     strict = loaded.config.strict;
-    let stderr = loaded.warnings.map((w) => `trace-hook: ignoring bad config: ${w}\n`).join("");
+    let stderr = pointerError + loaded.warnings.map((w) => `trace-hook: ignoring bad config: ${w}\n`).join("");
     repo = new TraceRepo(openDb(loc.dbPath), { projectId: loc.projectId });
     flushFallback(repo, loc.projectDir);
-    const res = handle(event, { repo, projectDir: loc.projectDir, config: loaded.config }, input);
+    const ctx = { repo, projectDir: loc.projectDir, config: loaded.config };
+    const res = input.patch_files?.length ? handleEach(event, ctx, input, input.patch_files) : handle(event, ctx, input);
     if (res.stderr) stderr += res.stderr;
     return { ...res, stderr: stderr || undefined };
   } catch (e) {
@@ -175,6 +204,36 @@ function runHookInner(event: HookEvent, stdin: string, env: NodeJS.ProcessEnv): 
     // exit 1 = non-blocking error: the edit goes through, but the failure is on record.
     return { exitCode: 1, stderr: note };
   }
+}
+
+/**
+ * One tool call that edits several files (a patch): each file goes through the handler as its own edit. The first
+ * deny wins; snapshots and recorded changes are keyed per file, so they pair up and never collide.
+ */
+function handleEach(event: HookEvent, ctx: Parameters<typeof handle>[1], input: HookInput, files: string[]): HookResult {
+  const notes: string[] = [];
+  let stderr = "";
+  for (const file of files) {
+    const id = input.tool_use_id ? `${input.tool_use_id}:${file}` : undefined;
+    const one: HookInput = {
+      ...input,
+      tool_input: { file_path: file },
+      tool_use_id: id,
+      snapshot_key: id ? `copilot-${hash(id)}` : `copilot-${hash(input.session_id)}-${hash(isAbsolute(file) ? file : resolve(input.cwd ?? ctx.projectDir, file))}`,
+    };
+    delete one.patch_files;
+    const r = handle(event, ctx, one);
+    if (r.stderr) stderr += r.stderr;
+    if (event === "pre-tool-use" && r.stdout?.includes('"deny"')) return { ...r, stderr: stderr || undefined };
+    if (event === "post-tool-use" && r.stdout) {
+      const text = ((JSON.parse(r.stdout) as Json)["hookSpecificOutput"] as Json | undefined)?.["additionalContext"];
+      if (typeof text === "string") notes.push(text);
+    }
+  }
+  if (event === "post-tool-use" && notes.length) {
+    return { exitCode: 0, stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: notes.join("\n") } }), stderr: stderr || undefined };
+  }
+  return { exitCode: 0, stderr: stderr || undefined };
 }
 
 function safeLocation(env: NodeJS.ProcessEnv): ProjectLocation | null {
