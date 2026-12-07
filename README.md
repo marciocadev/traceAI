@@ -45,14 +45,41 @@ The builds are **not code-signed** yet. Windows SmartScreen may warn ("More info
 
 The window follows each OS: native title bar on Windows; on macOS the traffic lights sit over the app's header, which is the drag area; on Linux the native title bar always gets minimize and maximize next to close, even where the desktop's layout shows close only (GNOME's default, and WSLg).
 
-### As a Claude Code plugin (no script to run)
+### As a plugin (no script to run)
+
+The same plugin installs in Claude Code, GitHub Copilot CLI and Grok Build. It brings the MCP server and the hooks; only Node 22.5+ is needed, with no build step and no `trace init`.
+
+**Claude Code**
 
 ```
 /plugin marketplace add marciocadev/traceAI
 /plugin install trace@traceai
 ```
 
-That is all: it brings the MCP server and the hooks. Only Node 22.5+ is needed, no clone and no `trace init`. Tracing is **opt-in per project**: in a project nobody asked to trace the hooks do nothing and no `.trace/` is created. Say "use trace on this project" (or run `/trace:on`) and the first trace tool call creates `.trace/`; from then on the session start message carries the rules and edits need an approved requirement. Approve in the desktop app (or `trace approve` if you have the CLI). Use either the plugin or `trace init` in a project, not both: the hooks would run twice.
+Update with `claude plugin marketplace update traceai` and `claude plugin update trace@traceai`.
+
+**GitHub Copilot CLI** installs Claude Code plugins, so it is the same marketplace:
+
+```bash
+copilot plugin marketplace add marciocadev/traceAI
+copilot plugin install trace@traceai
+```
+
+(or `/plugin install trace@traceai` inside `copilot`). Update with `copilot plugin update trace@traceai`.
+
+**Grok Build**
+
+- **Terminal UI**: nothing to do once the plugin is in Claude Code, since it reads Claude Code's plugins and marketplaces by itself.
+- **Agents Window**: Grok Build installs plugins from its own marketplace (reviewed by the Grok Build team; trace is not listed yet) or, on Teams and Enterprise, from a team marketplace, into which an admin can import `https://github.com/marciocadev/traceAI`. Otherwise it loads local plugins, so the files have to be on disk, still with no build:
+
+  ```bash
+  git clone --depth 1 https://github.com/marciocadev/traceAI ~/.cursor/plugins/traceai
+  ln -s ~/.cursor/plugins/traceai/plugin ~/.cursor/plugins/local/trace
+  ```
+
+  Reload the window, then enable the `trace` MCP server (`plugin-trace-trace`). Update with `git -C ~/.cursor/plugins/traceai pull`.
+
+**In every agent**, tracing is **opt-in per project**: in a project nobody asked to trace the hooks do nothing and no `.trace/` is created. Say "use trace on this project" (or run `/trace:on` in Claude Code) and the first trace tool call creates `.trace/`; from then on the session start message carries the rules and edits need an approved requirement. Approve in the desktop app (or `trace approve` if you have the CLI). Use either the plugin or `trace init` in a project, not both: the hooks would run twice.
 
 ### From source
 
@@ -186,7 +213,7 @@ Whatever the agent, you approve in the Trace app (or `trace approve` in your own
 
 ### Claude Code
 
-1. Install the [plugin](#as-a-claude-code-plugin-no-script-to-run), or run `trace init` in the project.
+1. Install the [plugin](#as-a-plugin-no-script-to-run), or run `trace init` in the project.
 2. Start `claude` in the project and accept the `trace` MCP server when asked (restart a session that was already open).
 3. Ask for something. The full flow is in [Using it on a project](#using-it-on-a-project).
 
@@ -194,7 +221,7 @@ Whatever the agent, you approve in the Trace app (or `trace approve` in your own
 
 **As a plugin** (no `trace init`; tracing is opt-in per project, as with the Claude Code plugin):
 
-1. Copy or link the repository's `plugin/` folder to `~/.cursor/plugins/local/trace` (for example `ln -s /path/to/traceAI/plugin ~/.cursor/plugins/local/trace`) and reload the window. Grok Build reads its `.cursor-plugin/plugin.json`: the MCP server, the hooks and nothing else. On Teams or Enterprise, an admin can instead import `https://github.com/marciocadev/traceAI` into a team marketplace (it carries `.cursor-plugin/marketplace.json`).
+1. Install it as in [As a plugin](#as-a-plugin-no-script-to-run) (a team marketplace, or the local plugin folder) and reload the window. Grok Build reads its `.cursor-plugin/plugin.json`: the MCP server and the hooks.
 2. Enable the `trace` MCP server (it shows as `plugin-trace-trace`) and allow its tools.
 3. In a project, say "use trace on this project": the first trace tool call creates `.trace/`, and from then on edits need an approved requirement. Projects nobody asked to trace are left alone.
 
@@ -211,14 +238,7 @@ The plugin's server finds the project from the workspace root Grok Build reports
 
 ### GitHub Copilot CLI
 
-**As a plugin** (no `trace init`; tracing is opt-in per project, as with the Claude Code plugin). Copilot CLI installs Claude Code plugins, so it is the same plugin:
-
-```bash
-copilot plugin marketplace add marciocadev/traceAI
-copilot plugin install trace@traceai
-```
-
-Then, in a project, say "use trace on this project". The plugin's MCP server starts in the plugin's folder and Copilot does not tell it the project, so trace's session start hook notes the session's project (in `~/.cache/trace/sessions`) and the server finds it from the session id the agent passes to its first trace tool call. Update with `copilot plugin update trace@traceai`.
+**As a plugin** (no `trace init`; tracing is opt-in per project, as with the Claude Code plugin): install it as in [As a plugin](#as-a-plugin-no-script-to-run) (`copilot plugin install trace@traceai`). Then, in a project, say "use trace on this project". The plugin's MCP server starts in the plugin's folder and Copilot does not tell it the project, so trace's session start hook notes the session's project (in `~/.cache/trace/sessions`) and the server finds it from the session id the agent passes to its first trace tool call.
 
 **Per project, without the plugin**:
 
