@@ -7,7 +7,7 @@ trace works at three levels, depending on what the agent supports:
 2. **Audit mode.** The agent runs trace's MCP server without trace's hooks. The server watches the working tree (via git),
    records every file the agent changes, attributes it to the active requirement and flags it when no approved requirement
    was active or the file is outside the requirement's scope. It **records and flags; it never blocks.**
-3. **Gated.** trace's hooks block edits until a user-approved requirement is active. Claude Code and Grok Build are wired this way.
+3. **Gated.** trace's hooks block edits until a user-approved requirement is active. Claude Code, Grok Build and GitHub Copilot CLI are wired this way.
 
 Every session is shown in the app as **gated** or **audit only**, with the agent's name.
 
@@ -56,6 +56,27 @@ Claude Code gets:
   scope breach is still flagged once recorded). Without a snapshot, the "before" side of a diff is rebuilt by undoing
   the edit's old/new strings. Deletes are recorded at `stop`.
 
+### GitHub Copilot CLI (gated, with plain `trace init`)
+
+Copilot CLI reads what `trace init` already writes for Claude Code: the MCP server in `.mcp.json`, the rules in
+`CLAUDE.md` (and `AGENTS.md`), and the hooks in `.claude/settings.json`. It runs those hooks in its "VS Code-compatible"
+form (snake_case fields, Claude Code tool names), which trace recognises by the ISO `timestamp` Claude Code never sends,
+and answers in Copilot's format:
+
+| Hook | What trace does |
+| --- | --- |
+| `SessionStart` | registers the session and hands the agent its session id (`additionalContext`) |
+| `PreToolUse` | **denies** edits (`edit`, `create`) while no user-approved requirement is active, and self-approval or `.trace/` access from the shell (`permissionDecision`) |
+| `PostToolUse` | records the diff against the active requirement and tells the model where it went (`additionalContext`) |
+| `Stop` | records shell edits, and once you decide on a pending proposal resumes the agent (`decision: "block"`, at most 8 times in a row, a Copilot limit) |
+| `SessionEnd` | closes the session |
+
+- Copilot gives no tool call id, so the snapshot taken before an edit is paired with the one after by session and file.
+- Its `PreToolUse` is fail-closed (any non-zero exit denies); trace answers `allow` with exit 0 when the tracer itself
+  fails, unless strict mode is on, so a broken tracer does not stop your work there either.
+- Copilot loads project MCP servers and repository hooks only in a **trusted** folder: trust it on first launch.
+- A trace installed only as a Claude Code plugin writes no project files, so Copilot needs `trace init` in the project.
+
 ### Audit mode in detail
 
 - It turns on by itself for any MCP client that is not Claude Code (`audit: "auto"`, the default). Set `"audit": "on"` or
@@ -72,28 +93,28 @@ Claude Code gets:
 
 ## Support matrix
 
-Checked on 2026-12-06 against each vendor's documentation.
+Checked on 2026-12-06 (Copilot CLI on 2026-12-07) against each vendor's documentation.
 
 | | Claude Code | OpenAI Codex CLI | Gemini CLI | Grok Build (formerly Cursor) | GitHub Copilot CLI |
 | --- | --- | --- | --- | --- | --- |
-| MCP | yes | yes | yes | yes | not stated on the pages read |
-| Project MCP config | `.mcp.json` | `.codex/config.toml`, `[mcp_servers.<name>]`, trusted projects only | `.gemini/settings.json`, `mcpServers` | `.cursor/mcp.json`, `mcpServers` | — |
-| Reads `AGENTS.md` | no (`CLAUDE.md`) | yes, natively | `GEMINI.md` by default; `context.fileName` sets the names | yes, natively | not stated on the pages read |
+| MCP | yes | yes | yes | yes | yes |
+| Project MCP config | `.mcp.json` | `.codex/config.toml`, `[mcp_servers.<name>]`, trusted projects only | `.gemini/settings.json`, `mcpServers` | `.cursor/mcp.json`, `mcpServers` | `.mcp.json` or `.github/mcp.json`, `mcpServers`, trusted folders only |
+| Reads `AGENTS.md` | no (`CLAUDE.md`) | yes, natively | `GEMINI.md` by default; `context.fileName` sets the names | yes, natively | yes, and `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md` |
 | Hooks | yes | yes: `PreToolUse`, `PostToolUse`, `SessionStart`, `Stop`… | yes: `BeforeTool`, `AfterTool`, `SessionStart`… | yes: `preToolUse`, `beforeShellExecution`, `afterFileEdit`… | yes: `preToolUse`, `postToolUse`, `sessionStart`… |
 | Pre-tool hook can deny | yes | yes: `permissionDecision: "deny"`, or exit 2 | yes: `decision: "deny"`, or exit 2 | yes: `permission: "deny"`, or exit 2 | yes: `permissionDecision: "deny"`, or exit 2 |
 | Edit / shell tool names | `Edit`, `Write` / `Bash` | `apply_patch`, `Edit`, `Write` / `Bash` | `write_file`, `replace` / `run_shell_command` | `Write`, `Delete` / `Shell` | `edit`, `create` / `bash`, `powershell` |
 | Session id in hook input | `session_id` | `session_id` | `session_id` | `conversation_id` | `sessionId` (or `session_id`) |
-| Project hooks | `.claude/settings.json` | `.codex/hooks.json`, trusted | `.gemini/settings.json`, fingerprinted | `.cursor/hooks.json` | `.github/hooks/*.json` |
-| trace today | **gated** | audit | audit | **gated** (hooks) | rules only (no MCP setup written) |
+| Project hooks | `.claude/settings.json` | `.codex/hooks.json`, trusted | `.gemini/settings.json`, fingerprinted | `.cursor/hooks.json` | `.github/hooks/*.json`, and `.claude/settings.json` (VS Code-compatible form) |
+| trace today | **gated** | audit | audit | **gated** (hooks) | **gated** (`.claude/settings.json`) |
 
 Every agent in the table has a pre-tool hook that can deny an edit, so each one can be **gated** like Claude Code. That
-needs one adapter per agent: its event names, payload fields and deny format differ. Grok Build's is done (#48); the others are tracked in
-[#46 Codex](https://github.com/marciocadev/traceAI/issues/46), [#47 Gemini CLI](https://github.com/marciocadev/traceAI/issues/47),
-and [#49 Copilot CLI](https://github.com/marciocadev/traceAI/issues/49).
+needs one adapter per agent: its event names, payload fields and deny format differ. Grok Build's (#48) and Copilot CLI's
+(#49) are done; the others are tracked in [#46 Codex](https://github.com/marciocadev/traceAI/issues/46) and
+[#47 Gemini CLI](https://github.com/marciocadev/traceAI/issues/47).
 
 Sources:
 
 - Codex: [hooks](https://learn.chatgpt.com/docs/hooks), [MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli), [AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md) (moved from developers.openai.com/codex)
 - Gemini CLI: [hooks](https://geminicli.com/docs/hooks/), [hooks reference](https://geminicli.com/docs/hooks/reference/), [configuration](https://geminicli.com/docs/reference/configuration/), [MCP servers](https://geminicli.com/docs/tools/mcp-server/)
 - Grok Build: [hooks](https://docs.grok.com/build/agents-window/hooks), [Terminal UI hooks](https://docs.grok.com/build/features/hooks), [MCP](https://docs.grok.com/build/agents-window/mcp), [rules](https://docs.grok.com/build/agents-window/rules) (cursor.com/docs redirects here)
-- GitHub Copilot: [about hooks](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-hooks), [hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference)
+- GitHub Copilot: [about hooks](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-hooks), [hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference), [CLI MCP servers](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers), [custom instructions support](https://docs.github.com/en/copilot/reference/custom-instructions-support)
