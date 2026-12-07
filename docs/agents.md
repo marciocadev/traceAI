@@ -67,7 +67,21 @@ Claude Code gets:
   scope breach is still flagged once recorded). Without a snapshot, the "before" side of a diff is rebuilt by undoing
   the edit's old/new strings. Deletes are recorded at `stop`.
 
-### GitHub Copilot CLI (gated, with plain `trace init`)
+### GitHub Copilot CLI (gated: plugin, or plain `trace init`)
+
+Checked in a real session (Copilot CLI 1.0.121, December 2026):
+
+- **Plugin.** Copilot CLI installs Claude Code marketplaces and plugins (`.claude-plugin/`), so `copilot plugin marketplace add
+  marciocadev/traceAI` + `copilot plugin install trace@traceai` installs trace's plugin as is. It runs the plugin's
+  Claude-format `hooks/hooks.json` (expanding `${CLAUDE_PLUGIN_ROOT}`; `CLAUDE_PROJECT_DIR` is set to the project) and its
+  `.mcp.json`. But it starts the MCP server **in the plugin's folder**, with only `PLUGIN_ROOT` / `COPILOT_PLUGIN_ROOT` /
+  `CLAUDE_PLUGIN_ROOT` and no MCP roots, so the server cannot see the project. trace's session start hook therefore writes
+  `~/.cache/trace/sessions/<session>.json` (session → project; kept 7 days), and the server, until it knows its project,
+  takes it from the `session_id` the agent passes (the session start context tells it to). Until then its tools answer
+  with an error asking for the `session_id`, and it never treats the plugin folder as a project.
+- **Edit tool input.** The model used sent its edits as `tool_name: "Edit"` with `tool_input` an **apply_patch text**
+  (`*** Begin Patch` / `*** Update File:` / `*** Add File:` ...), and with a `tool_use_id`. trace splits such a patch into
+  one edit per file: each is gated, snapshotted and recorded on its own.
 
 Copilot CLI reads what `trace init` already writes for Claude Code: the MCP server in `.mcp.json`, the rules in
 `CLAUDE.md` (and `AGENTS.md`), and the hooks in `.claude/settings.json`. It runs those hooks in its "VS Code-compatible"
@@ -82,11 +96,13 @@ and answers in Copilot's format:
 | `Stop` | records shell edits, and once you decide on a pending proposal resumes the agent (`decision: "block"`, at most 8 times in a row, a Copilot limit) |
 | `SessionEnd` | closes the session |
 
-- Copilot gives no tool call id, so the snapshot taken before an edit is paired with the one after by session and file.
+- When an edit comes without a tool call id (the documentation says none is sent; the real session had one), the snapshot taken
+  before it is paired with the one after by session and file.
 - Its `PreToolUse` is fail-closed (any non-zero exit denies); trace answers `allow` with exit 0 when the tracer itself
   fails, unless strict mode is on, so a broken tracer does not stop your work there either.
 - Copilot loads project MCP servers and repository hooks only in a **trusted** folder: trust it on first launch.
-- A trace installed only as a Claude Code plugin writes no project files, so Copilot needs `trace init` in the project.
+- Installed as a Claude Code plugin in Claude Code only, trace writes no project files: install the plugin in Copilot too
+  (above), or run `trace init`.
 
 ### Audit mode in detail
 

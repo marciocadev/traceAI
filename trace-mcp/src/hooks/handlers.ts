@@ -28,6 +28,8 @@ export interface HookInput {
    * file, so it is not used as the change's id (that would merge separate edits of one file).
    */
   snapshot_key?: string;
+  /** Files of a multi-file edit (an apply_patch text); each one is handled as its own edit. */
+  patch_files?: string[];
 }
 
 export interface HookResult {

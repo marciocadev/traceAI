@@ -85,6 +85,8 @@ export interface AuditHooks {
    * server follows that session from now on. Returns true when it switched.
    */
   promote?: (sessionId: string) => boolean;
+  /** The agent passed `sessionId`: a server that does not know its project yet can look it up from the session. */
+  locate?: (sessionId: string) => void;
 }
 
 const AUDIT_NOTE =
@@ -102,6 +104,7 @@ export function registerTools(
   // explicit session id is bound to the process and used when later calls omit it.
   let bound: string | undefined;
   const resolve = (explicit?: string): string => {
+    if (explicit) audit.locate?.(explicit);
     // Audit mode: the server is the session (the agent has no hooks to tell it one); ids it passes are ignored.
     const own = audit.session?.();
     if (own) {
