@@ -1,0 +1,12 @@
+{
+  "name": "trace",
+  "version": "0.9.0",
+  "description": "Ties every AI-generated code change to the requirement that justifies it, behind a human approval gate.",
+  "author": { "name": "marciocadev" },
+  "homepage": "https://github.com/marciocadev/traceAI",
+  "repository": "https://github.com/marciocadev/traceAI",
+  "license": "MIT",
+  "keywords": ["traceability", "requirements", "approval", "audit"],
+  "hooks": "./hooks/grok-hooks.json",
+  "mcpServers": "./grok-mcp.json"
+}

@@ -8,7 +8,9 @@ export function bundleHash(pluginDir) {
   const files = [
     ...readdirSync(join(pluginDir, "dist")).sort().map((f) => join("dist", f)),
     join("hooks", "hooks.json"),
+    join("hooks", "grok-hooks.json"),
     ".mcp.json",
+    "grok-mcp.json",
   ];
   for (const f of files) h.update(f).update("\0").update(readFileSync(join(pluginDir, f))).update("\0");
   return h.digest("hex");

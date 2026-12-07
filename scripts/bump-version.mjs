@@ -34,6 +34,7 @@ function put(file, re, label = file) {
 
 const jsonVersion = /^(\s*"version":\s*")[^"]*"/m;
 put("plugin/.claude-plugin/plugin.json", jsonVersion);
+put("plugin/.cursor-plugin/plugin.json", jsonVersion);
 put("plugin/.bundle-hash.json", jsonVersion); // the bundle is unchanged; only its stamp follows the version
 put("trace-mcp/package.json", jsonVersion);
 put("trace-ui/package.json", jsonVersion);
