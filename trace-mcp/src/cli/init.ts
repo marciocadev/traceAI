@@ -43,9 +43,11 @@ This project ties every code change to the requirement that justifies it, throug
    existing node, list that node's id in \`depends_on\`.
 2. The result is a **pending proposal**. Stop, tell the user which proposal awaits approval and **do not edit anything**.
    Only the user approves (in the Trace app, or \`trace approve PRn\` in their own terminal). You cannot and must not try to approve.
-3. With the node approved, call \`node_activate\` before each group of edits. You do not need a session id: the server is your session.
-4. Your edits are not blocked, but every file you change is recorded and shown to the user next to the requirement that was
-   active. Edits made with no approved node active, or outside the node's scope, are flagged as work nobody asked for.
+3. With the node approved, call \`node_activate\` before each group of edits. If trace gave you a session id (at session start,
+   or in the message of a blocked edit), pass it as \`session_id\`; otherwise you need none: the server is your session.
+4. Depending on the agent, edits without an approved, active node are blocked, or recorded and flagged to the user as work
+   nobody asked for. Either way every file you change is shown next to the requirement that was active, and edits outside
+   the node's scope are flagged.
 5. If the work needs something outside the graph, propose a \`kind: "implicit"\` node via \`graph_amend\` **before** editing.
 6. When a node is implemented, check each acceptance criterion yourself (run what proves it) and record each one that holds
    with \`criterion_verify\`, saying what you ran and saw. Then call \`node_set_status\` with \`done\`.
@@ -171,6 +173,45 @@ export function mergeGeminiSettings(settings: Json, distDir: string, projectDir:
   return { ...settings, mcpServers: servers, context };
 }
 
+interface GrokHookSpec {
+  event: string;
+  matcher?: string;
+  timeout: number;
+  extra?: Json;
+}
+
+/** Grok Build's Agents Window events trace gates with (see hooks/grok.ts). */
+const GROK_HOOKS: GrokHookSpec[] = [
+  { event: "sessionStart", timeout: 30 },
+  { event: "preToolUse", matcher: "Write|Delete", timeout: 30 },
+  { event: "beforeShellExecution", timeout: 30 },
+  { event: "afterFileEdit", timeout: 30 },
+  // Waits for the user's decision on a pending proposal (like Claude Code's Stop); no cap on how often it resumes.
+  { event: "stop", timeout: 900, extra: { loop_limit: null } },
+  { event: "sessionEnd", timeout: 10 },
+];
+
+const isOurGrokHook = (h: unknown): boolean => String(obj(h)["command"] ?? "").includes("grok-main.js");
+function obj(v: unknown): Json {
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : {};
+}
+
+/** Grok Build: trace's hooks in `.cursor/hooks.json`, replacing earlier trace entries and keeping everything else. */
+export function mergeGrokHooks(file: Json, distDir: string): Json {
+  const hooks = { ...obj(file["hooks"]) };
+  for (const spec of GROK_HOOKS) {
+    const kept = ((hooks[spec.event] as unknown[] | undefined) ?? []).filter((h) => !isOurGrokHook(h));
+    kept.push({
+      command: `node "${join(distDir, "hooks", "grok-main.js")}" ${spec.event}`,
+      ...(spec.matcher ? { matcher: spec.matcher } : {}),
+      timeout: spec.timeout,
+      ...(spec.extra ?? {}),
+    });
+    hooks[spec.event] = kept;
+  }
+  return { ...file, version: typeof file["version"] === "number" ? file["version"] : 1, hooks };
+}
+
 /** Grok Build (formerly Cursor): `mcpServers.trace` in `.cursor/mcp.json`. */
 export function mergeCursorMcp(mcp: Json, distDir: string, projectDir: string): Json {
   return { ...mcp, mcpServers: { ...((mcp["mcpServers"] as Json | undefined) ?? {}), trace: serverSpec(distDir, projectDir) } };
@@ -205,6 +246,7 @@ export function runInit(projectDir: string, distDir: string, opts: { agents?: bo
       [join(projectDir, ".codex", "config.toml"), (old) => mergeCodexToml(old, distDir, projectDir)],
       [join(projectDir, ".gemini", "settings.json"), json((j) => mergeGeminiSettings(j, distDir, projectDir))],
       [join(projectDir, ".cursor", "mcp.json"), json((j) => mergeCursorMcp(j, distDir, projectDir))],
+      [join(projectDir, ".cursor", "hooks.json"), json((j) => mergeGrokHooks(j, distDir))],
     );
   }
   const written: string[] = [];

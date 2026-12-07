@@ -21,7 +21,8 @@ Usage: trace [--project <dir>] [--json] <command>
 
   init [--agents] [--git-hook]       Wire a project: hooks, MCP server, CLAUDE.md rules, .gitignore
                                      --agents: also AGENTS.md and the MCP server for Codex, Gemini CLI
-                                     and Grok Build (audit mode: edits recorded and flagged, not blocked)
+                                     and Grok Build, plus Grok Build's hooks (gated); Codex and Gemini
+                                     run in audit mode (edits recorded and flagged, not blocked)
 
   proposals [--all]                  List proposals awaiting approval (--all: every proposal)
   show <PRn>                         Prompt, nodes and amendments of a proposal

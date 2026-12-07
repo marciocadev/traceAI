@@ -21,6 +21,8 @@ export interface HookInput {
   tool_use_id?: string;
   stop_hook_active?: boolean;
   agent_id?: string;
+  /** The coding agent when it is not Claude Code (set by the Grok Build adapters), shown with the session. */
+  agent?: string;
 }
 
 export interface HookResult {
@@ -103,7 +105,7 @@ const projectHasRules = (dir: string): boolean => {
 
 export function sessionStart(ctx: HookCtx, input: HookInput): HookResult {
   const { repo } = ctx;
-  repo.touchSession(input.session_id, { cwd: input.cwd ?? null });
+  repo.touchSession(input.session_id, { cwd: input.cwd ?? null, agent: input.agent ?? null });
   captureBaseline(ctx.projectDir, input.session_id);
   const pending = repo.listProposals("pending").length;
   const ready = repo.listNodes({ status: [...WORKABLE_STATUSES.filter((s) => s !== "done")] }).length;
@@ -134,7 +136,7 @@ export function preToolUse(ctx: HookCtx, input: HookInput): HookResult {
     return deny("The .trace/ directory is managed by the trace tools; do not edit it.");
   }
 
-  ctx.repo.touchSession(input.session_id, { cwd: input.cwd ?? null });
+  ctx.repo.touchSession(input.session_id, { cwd: input.cwd ?? null, agent: input.agent ?? null });
   const gate = ctx.repo.checkGate(input.session_id);
   if (!gate.ok) {
     // Waiting on the user: leave a trace so the app can tell them. Best effort; never changes the verdict.

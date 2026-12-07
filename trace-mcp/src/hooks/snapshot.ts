@@ -60,6 +60,12 @@ export function saveSnapshot(projectDir: string, toolUseId: string, absPath: str
   writeFileSync(join(dir(projectDir), `${safe(toolUseId)}.json`), JSON.stringify(readState(absPath)));
 }
 
+/** Stores a snapshot built elsewhere (e.g. reconstructed from an edit's old/new strings). */
+export function putSnapshot(projectDir: string, id: string, snap: Snapshot): void {
+  mkdirSync(dir(projectDir), { recursive: true });
+  writeFileSync(join(dir(projectDir), `${safe(id)}.json`), JSON.stringify(snap));
+}
+
 /** PostToolUse: fetch (and delete) the snapshot taken by the matching PreToolUse. */
 export function takeSnapshot(projectDir: string, toolUseId: string): Snapshot | null {
   const file = join(dir(projectDir), `${safe(toolUseId)}.json`);

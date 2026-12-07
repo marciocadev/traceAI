@@ -73,6 +73,18 @@ describe("who is audited", () => {
   });
 });
 
+describe("forgetting an empty audit session", () => {
+  it("removes a session that left nothing, keeps one that did", () => {
+    expect(repo.forgetEmptySession(SESSION)).toBe(true);
+    expect(repo.listSessions()).toEqual([]);
+    expect(repo.exportGraph().events).toEqual([]);
+    repo.touchSession("busy", { mode: "audit" });
+    repo.createProposal({ prompt_text: "x", session_id: "busy", new_nodes: [{ ref: "a", title: "A" }] });
+    expect(repo.forgetEmptySession("busy")).toBe(false);
+    expect(repo.listSessions().map((s) => s.id)).toEqual(["busy"]);
+  });
+});
+
 describe("audit watcher", () => {
   it("records an edit made with no approved node active as work nobody asked for", () => {
     const w = watcher();

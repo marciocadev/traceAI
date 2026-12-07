@@ -966,6 +966,28 @@ export class TraceRepo {
     });
   }
 
+  /**
+   * Removes a session that left nothing behind (no prompt, change, activation, question or failure), with its
+   * start/end events. Returns whether it did. Used when an audited client turns out to have hooks: its placeholder
+   * session would otherwise show up as an empty "audit only" one.
+   */
+  forgetEmptySession(sessionId: string): boolean {
+    return tx(this.db, () => {
+      const uses = [
+        "SELECT 1 FROM prompts WHERE session_id = ?",
+        "SELECT 1 FROM changes WHERE session_id = ?",
+        "SELECT 1 FROM active_node WHERE session_id = ?",
+        "SELECT 1 FROM permission_requests WHERE session_id = ?",
+        "SELECT 1 FROM hook_errors WHERE session_id = ?",
+        "SELECT 1 FROM ignored_files WHERE session_id = ?",
+      ];
+      if (uses.some((q) => this.get(q, sessionId))) return false;
+      this.run("DELETE FROM events WHERE session_id = ?", sessionId);
+      this.run("DELETE FROM sessions WHERE id = ?", sessionId);
+      return true;
+    });
+  }
+
   listSessions(): GraphSession[] {
     return this.all(
       `SELECT s.*, a.node_id AS active_node FROM sessions s
