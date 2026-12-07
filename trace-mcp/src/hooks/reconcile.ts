@@ -78,7 +78,7 @@ export function captureBaseline(projectDir: string, sessionId: string): void {
 }
 
 /** File content at HEAD (null if untracked there or git cannot say). */
-function headBytes(projectDir: string, rel: string): Buffer | null {
+export function headBytes(projectDir: string, rel: string): Buffer | null {
   try {
     return execFileSync("git", ["-C", projectDir, "show", `HEAD:${rel}`], {
       stdio: ["ignore", "pipe", "ignore"],

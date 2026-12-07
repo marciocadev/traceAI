@@ -1,5 +1,7 @@
 #!/usr/bin/env node
+import { existsSync } from "node:fs";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { AuditWatcher, auditSessionId, auditWanted } from "./audit.js";
 import { ensureEnabled } from "./enable.js";
 import { loadConfig } from "./store/config.js";
 import { openDb } from "./store/db.js";
@@ -19,9 +21,55 @@ const open = (): TraceRepo => {
   if (!opened) {
     if (ensureEnabled(loc.projectDir)) console.error(`trace-mcp: tracing enabled in ${loc.projectDir}`);
     opened = new TraceRepo(openDb(loc.dbPath), { projectId: loc.projectId, criteriaMode: config.criteriaMode, criteriaVerifier: config.criteriaVerifier });
+    startAudit();
   }
   return opened;
 };
+
+// ------------------------------------------------------------------ audit mode (agents without trace hooks)
+let audit: { id: string; agent: string; watcher: AuditWatcher | null } | null = null;
+let lastAuditError = "";
+
+function auditScan(settle: boolean): void {
+  if (!audit?.watcher) return;
+  try {
+    audit.watcher.scan({ settle });
+  } catch (e) {
+    const message = `audit scan failed: ${(e as Error).message}`;
+    if (message === lastAuditError) return; // once per distinct failure, not every two seconds
+    lastAuditError = message;
+    console.error(`trace-mcp: ${message}`);
+    try {
+      opened?.recordHookError("audit", audit.id, message);
+    } catch { /* stderr above is all we can do */ }
+  }
+}
+
+/** Starts watching once the client is known to be audited AND the project is traced (never creates .trace/ itself). */
+function startAudit(): void {
+  if (!audit || audit.watcher || !opened) return;
+  opened.touchSession(audit.id, { mode: "audit", agent: audit.agent, cwd: loc.projectDir });
+  const w = new AuditWatcher(opened, loc.projectDir, audit.id, config.ignore);
+  if (!w.start()) {
+    opened.recordHookError("audit", audit.id, "audit mode needs a git repository to see changed files; this session's edits are not recorded");
+    return;
+  }
+  audit.watcher = w;
+  setInterval(() => auditScan(true), 2000).unref();
+  console.error(`trace-mcp: audit mode for ${audit.agent} (session ${audit.id})`);
+}
+
+let closing = false;
+function shutdown(): void {
+  if (closing) return;
+  closing = true;
+  if (audit?.watcher && opened) {
+    auditScan(false);
+    try {
+      opened.endSession(audit.id);
+    } catch { /* best effort on the way out */ }
+  }
+}
 const repo = new Proxy({} as TraceRepo, {
   get: (_t, prop) => {
     const r = open();
@@ -29,5 +77,19 @@ const repo = new Proxy({} as TraceRepo, {
     return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(r) : v;
   },
 });
-await createServer(repo, { criteriaVerifier: config.criteriaVerifier }).connect(new StdioServerTransport());
+const server = createServer(repo, {
+  criteriaVerifier: config.criteriaVerifier,
+  audit: { session: () => audit?.id, flush: () => auditScan(false) },
+});
+server.server.oninitialized = () => {
+  const client = server.server.getClientVersion();
+  if (!auditWanted(config.audit, client?.name)) return;
+  audit = { id: auditSessionId(client?.name), agent: [client?.name ?? "unknown agent", client?.version].filter(Boolean).join(" "), watcher: null };
+  if (existsSync(loc.dbPath)) open(); // already traced: watch from the first moment
+};
+server.server.onclose = shutdown;
+process.on("SIGTERM", () => (shutdown(), process.exit(0)));
+process.on("SIGINT", () => (shutdown(), process.exit(0)));
+process.stdin.on("end", shutdown);
+await server.connect(new StdioServerTransport());
 console.error(`trace-mcp ready (db: ${loc.dbPath})`);

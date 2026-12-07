@@ -169,6 +169,16 @@ Once a project is open, the **Claude** tab is where you work: type the request t
 
 It needs the `claude` CLI installed and signed in. The app finds it through your login shell (`$SHELL -lc`, so volta/nvm installs work); set `TRACE_CLAUDE` to a full path to override. For a WSL project opened from the Windows app, Claude runs inside the distro.
 
+## Other coding agents (Codex, Gemini CLI, Grok Build)
+
+```bash
+trace init --agents
+```
+
+writes `AGENTS.md` and the trace MCP server for Codex (`.codex/config.toml`), Gemini CLI (`.gemini/settings.json`) and Grok Build, formerly Cursor (`.cursor/mcp.json`). These agents get no trace hooks, so they run in **audit mode**: the server watches the working tree, records every file the agent changes against the active requirement, and flags edits made with no approved requirement or outside its scope. It records and flags; it does not block. The app labels each session **gated** (Claude Code) or **audit only**, with the agent's name.
+
+What each agent supports (MCP, hooks, `AGENTS.md`), with sources, and how audit mode works: [docs/agents.md](docs/agents.md).
+
 ## Troubleshooting
 
 - **Claude never proposes requirements:** check that the `trace` server shows up in `/mcp` inside Claude Code and that the `CLAUDE.md` block was written (run `trace init` again).
@@ -337,6 +347,7 @@ Last verified with Claude Code **2.1.337**. This is not part of `npm test`, beca
 
 - By default the hooks **never block your work** if they fail (they fail open): an internal error lets the edit through. The failure is recorded and shown, and strict mode (`TRACE_STRICT=1`) blocks instead.
 - With several sessions editing at once, a shell-made change is credited to the session whose turn end saw it. When another session was open at the time it could have made the edit, the change is flagged **author unsure** (and names the other sessions); edits through `Edit`/`Write` are always exact.
+- Agents other than Claude Code are audited, not gated: their edits are recorded and flagged after the fact (every 2 seconds), never blocked. Audit mode needs git.
 - Sensitive content (keys, credentials), binary files and files over 2 MB do not have their text stored, only the record of the change.
 - The app bundle is about 6 MB (it was 15 MB): Monaco is bundled without its language services (completion, diagnostics), which a read-only viewer does not need. Syntax highlighting is kept for all languages.
 

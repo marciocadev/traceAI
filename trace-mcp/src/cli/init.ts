@@ -29,6 +29,33 @@ This project ties every code change to the requirement that justifies it. Rules:
    criteria to the user: tell them what to check. If a change ended up with no node, use \`change_annotate\`.
 6. Do not use the shell to touch \`.trace/\` or to approve/reject proposals.`;
 
+/**
+ * The same rules for agents other than Claude Code (AGENTS.md). They run trace's MCP server without trace's hooks, so
+ * there is no session id to pass and nothing blocks an edit: the server records and flags edits instead (audit mode).
+ */
+export const AGENTS_RULES_TEXT = `## Requirement traceability (trace)
+
+This project ties every code change to the requirement that justifies it, through the \`trace\` MCP server. Rules:
+
+1. **Before editing any file**, read the graph (\`graph_get\`) and break the user's request down with \`graph_create\`
+   (pass the literal prompt in \`prompt_text\`; one node per requirement, with \`depends_on\` and \`scope\`, the globs of the
+   files it may touch). If the request changes something already agreed, use \`graph_amend\`. When new work builds on an
+   existing node, list that node's id in \`depends_on\`.
+2. The result is a **pending proposal**. Stop, tell the user which proposal awaits approval and **do not edit anything**.
+   Only the user approves (in the Trace app, or \`trace approve PRn\` in their own terminal). You cannot and must not try to approve.
+3. With the node approved, call \`node_activate\` before each group of edits. You do not need a session id: the server is your session.
+4. Your edits are not blocked, but every file you change is recorded and shown to the user next to the requirement that was
+   active. Edits made with no approved node active, or outside the node's scope, are flagged as work nobody asked for.
+5. If the work needs something outside the graph, propose a \`kind: "implicit"\` node via \`graph_amend\` **before** editing.
+6. When a node is implemented, check each acceptance criterion yourself (run what proves it) and record each one that holds
+   with \`criterion_verify\`, saying what you ran and saw. Then call \`node_set_status\` with \`done\`.
+7. Never touch \`.trace/\` and never approve, reject or review anything from the shell.`;
+
+export const AGENTS_MD_BLOCK = `${CLAUDE_MD_BEGIN}
+${AGENTS_RULES_TEXT}
+${CLAUDE_MD_END}
+`;
+
 export const CLAUDE_MD_BLOCK = `${CLAUDE_MD_BEGIN}
 ${RULES_TEXT}
 ${CLAUDE_MD_END}
@@ -98,11 +125,55 @@ export function mergeMcp(mcp: Json, distDir: string): Json {
   return { ...mcp, mcpServers: servers };
 }
 
-export function mergeClaudeMd(existing: string): string {
+function mergeBlock(existing: string, block: string): string {
   const b = existing.indexOf(CLAUDE_MD_BEGIN);
   const e = existing.indexOf(CLAUDE_MD_END);
-  if (b >= 0 && e > b) return existing.slice(0, b) + CLAUDE_MD_BLOCK.trimEnd() + existing.slice(e + CLAUDE_MD_END.length);
-  return existing ? existing.replace(/\n*$/, "\n\n") + CLAUDE_MD_BLOCK : CLAUDE_MD_BLOCK;
+  if (b >= 0 && e > b) return existing.slice(0, b) + block.trimEnd() + existing.slice(e + CLAUDE_MD_END.length);
+  return existing ? existing.replace(/\n*$/, "\n\n") + block : block;
+}
+
+export const mergeClaudeMd = (existing: string): string => mergeBlock(existing, CLAUDE_MD_BLOCK);
+export const mergeAgentsMd = (existing: string): string => mergeBlock(existing, AGENTS_MD_BLOCK);
+
+/** The server entry for other agents. The project dir is explicit: not every agent starts MCP servers in it. */
+const serverSpec = (distDir: string, projectDir: string) => ({
+  command: "node",
+  args: [join(distDir, "index.js")],
+  env: { TRACE_PROJECT_DIR: projectDir },
+});
+
+/** Codex: `[mcp_servers.trace]` in the project's `.codex/config.toml` (used once the project is trusted). */
+export function mergeCodexToml(existing: string, distDir: string, projectDir: string): string {
+  const spec = serverSpec(distDir, projectDir);
+  // TOML basic strings take JSON's escapes, so JSON.stringify quotes paths safely (Windows backslashes included).
+  const block =
+    `[mcp_servers.trace]\ncommand = ${JSON.stringify(spec.command)}\nargs = [${spec.args.map((a) => JSON.stringify(a)).join(", ")}]\n` +
+    `env = { TRACE_PROJECT_DIR = ${JSON.stringify(projectDir)} }\n`;
+  // Drop an earlier [mcp_servers.trace] (and its sub-tables) up to the next unrelated table header.
+  const kept: string[] = [];
+  let skipping = false;
+  for (const line of existing.split("\n")) {
+    const header = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$/.exec(line);
+    if (header) skipping = header[1] === "mcp_servers.trace" || header[1]!.startsWith("mcp_servers.trace.");
+    if (!skipping) kept.push(line);
+  }
+  const rest = kept.join("\n").replace(/\n*$/, "");
+  return rest ? `${rest}\n\n${block}` : block;
+}
+
+/** Gemini CLI: `mcpServers.trace` in `.gemini/settings.json`, and AGENTS.md added to the context files it reads. */
+export function mergeGeminiSettings(settings: Json, distDir: string, projectDir: string): Json {
+  const servers = { ...((settings["mcpServers"] as Json | undefined) ?? {}), trace: serverSpec(distDir, projectDir) };
+  const context = { ...((settings["context"] as Json | undefined) ?? {}) };
+  const current = context["fileName"];
+  const names = current === undefined ? ["GEMINI.md"] : Array.isArray(current) ? (current as string[]) : [String(current)];
+  context["fileName"] = names.includes("AGENTS.md") ? names : ["AGENTS.md", ...names];
+  return { ...settings, mcpServers: servers, context };
+}
+
+/** Grok Build (formerly Cursor): `mcpServers.trace` in `.cursor/mcp.json`. */
+export function mergeCursorMcp(mcp: Json, distDir: string, projectDir: string): Json {
+  return { ...mcp, mcpServers: { ...((mcp["mcpServers"] as Json | undefined) ?? {}), trace: serverSpec(distDir, projectDir) } };
 }
 
 export function mergeGitignore(existing: string): string {
@@ -115,14 +186,27 @@ export interface InitResult {
 }
 
 
-/** Idempotently wires the project: hooks, MCP server, CLAUDE.md rules and .gitignore. */
-export function runInit(projectDir: string, distDir: string): InitResult {
+const json = (merge: (j: Json) => Json) => (old: string) => JSON.stringify(merge(old.trim() ? (JSON.parse(old) as Json) : {}), null, 2) + "\n";
+
+/**
+ * Idempotently wires the project: hooks, MCP server, CLAUDE.md rules and .gitignore. With `agents`, also AGENTS.md and
+ * the MCP server for Codex, Gemini CLI and Grok Build, which run in audit mode (see `audit.ts`).
+ */
+export function runInit(projectDir: string, distDir: string, opts: { agents?: boolean } = {}): InitResult {
   const files: [string, (old: string) => string][] = [
-    [join(projectDir, ".claude", "settings.json"), (old) => JSON.stringify(mergeSettings(old ? (JSON.parse(old) as Json) : {}, distDir), null, 2) + "\n"],
-    [join(projectDir, ".mcp.json"), (old) => JSON.stringify(mergeMcp(old ? (JSON.parse(old) as Json) : {}, distDir), null, 2) + "\n"],
+    [join(projectDir, ".claude", "settings.json"), json((j) => mergeSettings(j, distDir))],
+    [join(projectDir, ".mcp.json"), json((j) => mergeMcp(j, distDir))],
     [join(projectDir, "CLAUDE.md"), mergeClaudeMd],
     [join(projectDir, ".gitignore"), mergeGitignore],
   ];
+  if (opts.agents) {
+    files.push(
+      [join(projectDir, "AGENTS.md"), mergeAgentsMd],
+      [join(projectDir, ".codex", "config.toml"), (old) => mergeCodexToml(old, distDir, projectDir)],
+      [join(projectDir, ".gemini", "settings.json"), json((j) => mergeGeminiSettings(j, distDir, projectDir))],
+      [join(projectDir, ".cursor", "mcp.json"), json((j) => mergeCursorMcp(j, distDir, projectDir))],
+    );
+  }
   const written: string[] = [];
   for (const [path, merge] of files) {
     const old = existsSync(path) ? readFileSync(path, "utf8") : "";

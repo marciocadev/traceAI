@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CLAUDE_MD_BEGIN, mergeClaudeMd, mergeGitignore, runInit } from "../src/cli/init.js";
+import { CLAUDE_MD_BEGIN, mergeClaudeMd, mergeCodexToml, mergeGeminiSettings, mergeGitignore, runInit } from "../src/cli/init.js";
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "trace-init-")); });
@@ -60,5 +60,53 @@ describe("trace init", () => {
   it("merge helpers are stable", () => {
     expect(mergeClaudeMd(mergeClaudeMd("hi"))).toBe(mergeClaudeMd("hi"));
     expect(mergeGitignore(".trace/\n")).toBe(".trace/\n");
+  });
+
+  it("--agents wires AGENTS.md and the MCP server for Codex, Gemini CLI and Grok Build, keeping what was there", () => {
+    mkdirSync(join(dir, ".codex"), { recursive: true });
+    writeFileSync(join(dir, ".codex/config.toml"), 'model = "gpt-5"\n\n[mcp_servers.other]\ncommand = "x"\n');
+    mkdirSync(join(dir, ".gemini"), { recursive: true });
+    writeFileSync(join(dir, ".gemini/settings.json"), '{"theme":"dark","context":{"fileName":"CONTEXT.md"}}');
+    writeFileSync(join(dir, "AGENTS.md"), "# Team notes\n");
+    runInit(dir, "/opt/trace/dist", { agents: true });
+    runInit(dir, "/opt/trace/dist", { agents: true }); // idempotent
+
+    const agents = readFileSync(join(dir, "AGENTS.md"), "utf8");
+    expect(agents.startsWith("# Team notes\n")).toBe(true);
+    expect(agents.split(CLAUDE_MD_BEGIN)).toHaveLength(2);
+    expect(agents).toContain("node_activate");
+    expect(agents).not.toContain("session_id"); // audited agents have no session id to pass
+
+    const toml = readFileSync(join(dir, ".codex/config.toml"), "utf8");
+    expect(toml).toContain('model = "gpt-5"');
+    expect(toml).toContain("[mcp_servers.other]");
+    expect(toml.match(/\[mcp_servers\.trace\]/g)).toHaveLength(1);
+    expect(toml).toContain('args = ["/opt/trace/dist/index.js"]');
+    expect(toml).toContain(`env = { TRACE_PROJECT_DIR = ${JSON.stringify(dir)} }`);
+
+    const gemini = json(".gemini/settings.json");
+    expect(gemini.theme).toBe("dark");
+    expect(gemini.mcpServers.trace).toEqual({ command: "node", args: ["/opt/trace/dist/index.js"], env: { TRACE_PROJECT_DIR: dir } });
+    expect(gemini.context.fileName).toEqual(["AGENTS.md", "CONTEXT.md"]);
+
+    expect(json(".cursor/mcp.json").mcpServers.trace.env).toEqual({ TRACE_PROJECT_DIR: dir });
+    expect(readFileSync(join(dir, "CLAUDE.md"), "utf8")).toContain("graph_create"); // Claude Code stays wired too
+  });
+
+  it("without --agents, leaves other agents' files alone", () => {
+    runInit(dir, "/opt/trace/dist");
+    expect(() => readFileSync(join(dir, "AGENTS.md"))).toThrow();
+    expect(() => readFileSync(join(dir, ".codex/config.toml"))).toThrow();
+  });
+
+  it("quotes Windows paths for TOML and replaces an earlier trace table with its sub-tables", () => {
+    const old = '[mcp_servers.trace]\ncommand = "old"\n[mcp_servers.trace.env]\nA = "1"\n\n[profiles.x]\nmodel = "m"\n';
+    const out = mergeCodexToml(old, "C:\\trace\\dist", "C:\\work\\app");
+    expect(out).not.toContain('"old"');
+    expect(out).not.toContain("[mcp_servers.trace.env]");
+    expect(out).toContain("[profiles.x]");
+    expect(out).toContain(`args = [${JSON.stringify(join("C:\\trace\\dist", "index.js"))}]`); // backslashes escaped, as TOML needs
+    expect(out).toContain('TRACE_PROJECT_DIR = "C:\\\\work\\\\app"');
+    expect(mergeGeminiSettings({}, "/d", "/p")["context"]).toEqual({ fileName: ["AGENTS.md", "GEMINI.md"] });
   });
 });

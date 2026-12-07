@@ -74,16 +74,32 @@ function withOverlaps(repo: TraceRepo, result: { proposal_id: string; node_ids: 
   };
 }
 
+/** How the tools reach an audit-mode session (see `audit.ts`), when the server runs one. */
+export interface AuditHooks {
+  /** The audit session id, once the client is known to be audited; null/undefined otherwise. */
+  session?: () => string | null | undefined;
+  /** Records the edits seen so far, right away (before the active node or a status changes). */
+  flush?: () => void;
+}
+
+const AUDIT_NOTE =
+  "Audit mode: this agent has no trace hooks, so nothing blocks edits. Every file you change is recorded and attributed to " +
+  "this node; changes made with no approved node active, or outside its scope, are flagged to the user. Keep to the rules anyway.";
+
 export function registerTools(
   server: McpServer,
   repo: TraceRepo,
   criteriaVerifier: "ai" | "user" = "ai",
   permissionWaitMs = 10 * 60_000,
+  audit: AuditHooks = {},
 ): void {
   // One MCP process serves exactly one Claude Code session (and its subagents), so the first
   // explicit session id is bound to the process and used when later calls omit it.
   let bound: string | undefined;
   const resolve = (explicit?: string): string => {
+    // Audit mode: the server is the session (the agent has no hooks to tell it one); ids it passes are ignored.
+    const own = audit.session?.();
+    if (own) return own;
     if (explicit) {
       bound = explicit;
       repo.touchSession(explicit);
@@ -153,7 +169,9 @@ export function registerTools(
     },
     guard((a: { node_id: string; session_id?: string }) => {
       const session = resolve(a.session_id);
+      audit.flush?.(); // edits made so far belong to the node that was active while they were made
       const node = summarizeNode(repo.activate(session, a.node_id));
+      if (audit.session?.()) return { ...node, session_id: session, note: AUDIT_NOTE };
       return session === DEFAULT_SESSION
         ? {
             ...node,
@@ -177,7 +195,10 @@ export function registerTools(
         "You cannot approve or reject nodes; that is the user's call.",
       inputSchema: { node_id: z.string().min(1), status: ModelSettableStatus, session_id: sessionId },
     },
-    guard((a: { node_id: string; status: ModelSettableStatus; session_id?: string }) => summarizeNode(repo.setStatus(a.node_id, a.status, resolve(a.session_id)))),
+    guard((a: { node_id: string; status: ModelSettableStatus; session_id?: string }) => {
+      audit.flush?.();
+      return summarizeNode(repo.setStatus(a.node_id, a.status, resolve(a.session_id)));
+    }),
   );
 
   // Wired as `--permission-prompt-tool` when the Trace app runs Claude: instead of a terminal prompt, the

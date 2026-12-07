@@ -24,7 +24,7 @@ const graph: ExportedGraph = {
   ],
   revisions: [],
   events: [],
-  sessions: [{ id: "B", cwd: null, started_at: T, last_seen_at: T, ended_at: null, active_node: "R3" }],
+  sessions: [{ id: "B", cwd: null, started_at: T, last_seen_at: T, ended_at: null, active_node: "R3", mode: "gated", agent: null }],
   nodes: [
     node("R1", "Login endpoint", "done", { description: "returns a JWT" }),
     node("R2", "User model", "in_progress", { kind: "implicit" }),
@@ -179,5 +179,16 @@ describe("search shortcut", () => {
     expect(isSearchShortcut(key("a"), false)).toBe(false);
     expect(isSearchShortcut(key("/", { ctrlKey: true }), false)).toBe(false);
     expect(isSearchShortcut(key("k"), false)).toBe(false);
+  });
+});
+
+describe("session labels", () => {
+  it("marks audit-only sessions and names their agent", async () => {
+    const { sessionOption, agentOf } = await import("./sessions");
+    const audit = { id: "codex-mcp-client-7f3a91c2", cwd: null, started_at: T, last_seen_at: T, ended_at: null, active_node: null, mode: "audit" as const, agent: "codex-mcp-client 0.98.0" };
+    expect(sessionOption(audit)).toBe("codex-mcp-cl · codex-mcp-client (audit)");
+    expect(agentOf(audit)).toBe("codex-mcp-client");
+    expect(sessionOption({ ...audit, id: "abc", mode: "gated", agent: null })).toBe("abc");
+    expect(agentOf({ ...audit, mode: "gated", agent: null })).toBe("Claude Code");
   });
 });

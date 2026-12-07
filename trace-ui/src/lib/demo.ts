@@ -53,11 +53,12 @@ export const demoGraph: ExportedGraph = {
     change("C6", "R2", "src/routes/login.ts", "--- a/src/routes/login.ts\n+++ b/src/routes/login.ts\n@@ -1,3 +1,4 @@\n import { Router } from \"express\";\n+import { rateLimit } from \"../middleware/rate-limit\";\n import { sign, verify } from \"../auth/jwt\";\n import { users } from \"../db/users\";\n", { has_content: true, ts: T(12) }),
     change("C7", "R2", "infra/deploy.yml", "--- a/infra/deploy.yml\n+++ b/infra/deploy.yml\n@@ -3,3 +3,4 @@ env:\n   NODE_ENV: production\n+  JWT_SECRET: ${{ secrets.JWT_SECRET }}\n   PORT: 8080\n", { out_of_scope: true, ts: T(13) }),
     change("C4", null, "package-lock.json", "(large file; content not diffed)\n--- a/package-lock.json\n+++ b/package-lock.json\n", { tool: "Bash-reconciled", author_ambiguous: true, rationale: "Detected at turn end: changed outside Edit/Write (e.g. via the shell). Diff is relative to git HEAD." }),
-    change("C5", null, "src/utils/logger.ts", "--- /dev/null\n+++ b/src/utils/logger.ts\n@@ -0,0 +1,2 @@\n+export const log = console.log;\n+// added without being asked\n", { tool: "Write", operation: "create", ts: T(25), has_content: true }),
+    change("C5", null, "src/utils/logger.ts", "--- /dev/null\n+++ b/src/utils/logger.ts\n@@ -0,0 +1,2 @@\n+export const log = console.log;\n+// added without being asked\n", { tool: "Observed", session_id: "codex-mcp-client-7f3a91c2", operation: "create", ts: T(25), has_content: true, rationale: "Seen in the working tree (audit mode: this agent has no trace hooks, so edits are recorded after the fact, not blocked)." }),
   ],
   sessions: [
-    { id: "sess-demo-1", cwd: "/demo", started_at: T(0), last_seen_at: T(29), ended_at: null, active_node: "R2" },
-    { id: "sess-demo-0", cwd: "/demo", started_at: T(-60), last_seen_at: T(-30), ended_at: T(-30), active_node: null },
+    { id: "sess-demo-1", cwd: "/demo", started_at: T(0), last_seen_at: T(29), ended_at: null, active_node: "R2", mode: "gated", agent: null },
+    { id: "sess-demo-0", cwd: "/demo", started_at: T(-60), last_seen_at: T(-30), ended_at: T(-30), active_node: null, mode: "gated", agent: null },
+    { id: "codex-mcp-client-7f3a91c2", cwd: "/demo", started_at: T(22), last_seen_at: T(26), ended_at: T(26), active_node: null, mode: "audit", agent: "codex-mcp-client 0.98.0" },
   ],
   active_nodes: { "sess-demo-1": "R2" },
   events: [
