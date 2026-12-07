@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { AuditWatcher, auditSessionId, auditWanted } from "./audit.js";
 import { ensureEnabled } from "./enable.js";
@@ -10,15 +12,39 @@ import { TraceRepo } from "./store/repo.js";
 import { createServer } from "./server.js";
 
 // stdout is the MCP channel: log to stderr only.
-const loc = resolveProject();
-const { config, warnings } = loadConfig(loc.projectDir);
-for (const w of warnings) console.error(`trace-mcp: ignoring bad config: ${w}`);
+let loc = resolveProject();
+let config = loadConfig(loc.projectDir).config;
+
+// Installed as a plugin, this file is <plugin>/dist/server.mjs. An agent that starts plugin servers in the plugin's
+// folder (Grok Build does not document it) must not have that folder taken for the project.
+const pluginRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const isPluginRoot = (dir: string) => resolve(dir) === pluginRoot && existsSync(resolve(pluginRoot, "dist", "server.mjs"));
+/** Set while the client is asked for its workspace roots; a tool call meanwhile fails with a retry message. */
+let locating = false;
+/** TRACE_PROJECT_FROM_ROOTS=1 (the Grok Build plugin) prefers the client's workspace root over env and cwd. */
+const preferRoots = process.env["TRACE_PROJECT_FROM_ROOTS"] === "1";
+
+for (const w of loadConfig(loc.projectDir).warnings) console.error(`trace-mcp: ignoring bad config: ${w}`);
+
+function setProject(dir: string): void {
+  loc = resolveProject({ dir });
+  const loaded = loadConfig(loc.projectDir);
+  config = loaded.config;
+  for (const w of loaded.warnings) console.error(`trace-mcp: ignoring bad config: ${w}`);
+  console.error(`trace-mcp: project ${loc.projectDir} (from the client's workspace roots)`);
+}
 
 // The database is opened on first use, not at startup: as a plugin this server runs in every project, and
 // merely starting it must not create `.trace/` in the ones nobody asked to trace. The first tool call does.
 let opened: TraceRepo | null = null;
 const open = (): TraceRepo => {
   if (!opened) {
+    if (locating) throw new Error("trace is still asking the agent which folder is the project; retry the call");
+    if (isPluginRoot(loc.projectDir)) {
+      throw new Error(
+        "trace could not tell which folder is the project (the server runs in the plugin's folder and the agent gave no workspace root). Set TRACE_PROJECT_DIR for the trace MCP server.",
+      );
+    }
     if (ensureEnabled(loc.projectDir)) console.error(`trace-mcp: tracing enabled in ${loc.projectDir}`);
     opened = new TraceRepo(openDb(loc.dbPath), { projectId: loc.projectId, criteriaMode: config.criteriaMode, criteriaVerifier: config.criteriaVerifier });
     startAudit();
@@ -95,12 +121,37 @@ const server = createServer(repo, {
   criteriaVerifier: config.criteriaVerifier,
   audit: { session: () => audit?.id, flush: () => auditScan(false), promote },
 });
+/** The first file:// workspace root the client declares, or null. */
+async function workspaceRoot(): Promise<string | null> {
+  if (!server.server.getClientCapabilities()?.roots) return null;
+  const { roots } = await server.server.listRoots(undefined, { timeout: 5000 });
+  const first = roots.find((r) => r.uri.startsWith("file://"));
+  return first ? fileURLToPath(first.uri) : null;
+}
+
 server.server.oninitialized = () => {
+  if (preferRoots || isPluginRoot(loc.projectDir)) {
+    locating = true;
+    workspaceRoot()
+      .then((dir) => {
+        if (dir && !isPluginRoot(dir)) setProject(dir);
+      })
+      .catch((e: unknown) => console.error(`trace-mcp: could not read the client's workspace roots: ${(e as Error).message}`))
+      .finally(() => {
+        locating = false;
+        afterInit();
+      });
+    return;
+  }
+  afterInit();
+};
+
+function afterInit(): void {
   const client = server.server.getClientVersion();
   if (!auditWanted(config.audit, client?.name)) return;
   audit = { id: auditSessionId(client?.name), agent: [client?.name ?? "unknown agent", client?.version].filter(Boolean).join(" "), watcher: null };
   if (existsSync(loc.dbPath)) open(); // already traced: watch from the first moment
-};
+}
 server.server.onclose = shutdown;
 process.on("SIGTERM", () => (shutdown(), process.exit(0)));
 process.on("SIGINT", () => (shutdown(), process.exit(0)));

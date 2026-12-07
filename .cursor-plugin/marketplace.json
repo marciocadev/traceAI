@@ -1,0 +1,12 @@
+{
+  "name": "traceai",
+  "owner": { "name": "marciocadev" },
+  "metadata": { "description": "Requirement traceability for AI-generated code, with a human approval gate." },
+  "plugins": [
+    {
+      "name": "trace",
+      "source": "plugin",
+      "description": "Requirement traceability for AI-generated code, with a human approval gate."
+    }
+  ]
+}

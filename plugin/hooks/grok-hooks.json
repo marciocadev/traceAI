@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "command": "node ./dist/grok.mjs sessionStart",
+        "timeout": 30
+      }
+    ],
+    "preToolUse": [
+      {
+        "command": "node ./dist/grok.mjs preToolUse",
+        "matcher": "Write|Delete",
+        "timeout": 30
+      }
+    ],
+    "beforeShellExecution": [
+      {
+        "command": "node ./dist/grok.mjs beforeShellExecution",
+        "timeout": 30
+      }
+    ],
+    "afterFileEdit": [
+      {
+        "command": "node ./dist/grok.mjs afterFileEdit",
+        "timeout": 30
+      }
+    ],
+    "stop": [
+      {
+        "command": "node ./dist/grok.mjs stop",
+        "timeout": 900,
+        "loop_limit": null
+      }
+    ],
+    "sessionEnd": [
+      {
+        "command": "node ./dist/grok.mjs sessionEnd",
+        "timeout": 10
+      }
+    ]
+  }
+}

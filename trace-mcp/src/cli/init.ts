@@ -196,6 +196,20 @@ function obj(v: unknown): Json {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Json) : {};
 }
 
+/**
+ * The hooks as the Grok Build plugin declares them (`plugin/hooks/grok-hooks.json`). Plugin hooks run from the
+ * plugin's install directory, so the bundle is addressed relative to it.
+ */
+export function pluginGrokHooks(): Json {
+  const hooks: Json = {};
+  for (const spec of GROK_HOOKS) {
+    hooks[spec.event] = [
+      { command: `node ./dist/grok.mjs ${spec.event}`, ...(spec.matcher ? { matcher: spec.matcher } : {}), timeout: spec.timeout, ...(spec.extra ?? {}) },
+    ];
+  }
+  return { version: 1, hooks };
+}
+
 /** Grok Build: trace's hooks in `.cursor/hooks.json`, replacing earlier trace entries and keeping everything else. */
 export function mergeGrokHooks(file: Json, distDir: string): Json {
   const hooks = { ...obj(file["hooks"]) };

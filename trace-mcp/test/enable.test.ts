@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { pluginHooks, RULES_TEXT } from "../src/cli/init.js";
+import { pluginGrokHooks, pluginHooks, RULES_TEXT } from "../src/cli/init.js";
+import { GROK_EVENTS } from "../src/hooks/grok.js";
 import { ensureEnabled, isEnabled } from "../src/enable.js";
 import { runHook } from "../src/hooks/run.js";
 
@@ -84,6 +85,50 @@ describe("plugin manifest", () => {
     const manifest = JSON.parse(readFileSync(join(pluginDir, ".claude-plugin", "plugin.json"), "utf8"));
     expect(stamp.hash, "plugin/ changed without `npm run build:plugin`").toBe(bundleHash(pluginDir));
     expect(stamp.version, "rebuild after bumping plugin.json").toBe(manifest.version);
+  });
+
+  it("the Grok Build plugin: its own manifest and hooks, same version and bundle as Claude Code's", () => {
+    const pluginDir = join(__dirname, "..", "..", "plugin");
+    const read = (...p: string[]) => JSON.parse(readFileSync(join(pluginDir, ...p), "utf8"));
+    const grok = read(".cursor-plugin", "plugin.json");
+    expect(grok.name).toBe("trace");
+    expect(grok.version).toBe(read(".claude-plugin", "plugin.json").version);
+    // Its hooks must not be Claude Code's hooks/hooks.json (a manifest path replaces folder discovery).
+    expect(grok.hooks).toBe("./hooks/grok-hooks.json");
+    expect(read("hooks", "grok-hooks.json")).toEqual(pluginGrokHooks());
+    expect(grok.mcpServers).toBe("./grok-mcp.json");
+    expect(read("grok-mcp.json").mcpServers.trace).toMatchObject({
+      args: ["${CURSOR_PLUGIN_ROOT}/dist/server.mjs"],
+      env: { TRACE_PROJECT_DIR: "${workspaceFolder}", TRACE_PROJECT_FROM_ROOTS: "1" },
+    });
+    const hooks = (pluginGrokHooks() as { hooks: Record<string, { command: string }[]> }).hooks;
+    expect(Object.keys(hooks).sort()).toEqual([...GROK_EVENTS].sort());
+    for (const [event, [h]] of Object.entries(hooks)) expect(h!.command).toBe(`node ./dist/grok.mjs ${event}`);
+    expect(existsSync(join(pluginDir, "dist", "grok.mjs"))).toBe(true);
+    const market = JSON.parse(readFileSync(join(pluginDir, "..", ".cursor-plugin", "marketplace.json"), "utf8"));
+    expect(existsSync(join(pluginDir, "..", market.plugins[0].source, ".cursor-plugin", "plugin.json"))).toBe(true);
+  });
+
+  it("the bundled Grok hook, run from the plugin folder as Grok Build runs it, gates traced projects only", () => {
+    const pluginDir = join(__dirname, "..", "..", "plugin");
+    const project = mkdtempSync(join(tmpdir(), "trace-grok-plugin-"));
+    try {
+      const run = () =>
+        JSON.parse(
+          execFileSync(process.execPath, ["./dist/grok.mjs", "preToolUse"], {
+            cwd: pluginDir,
+            input: JSON.stringify({ conversation_id: "c1", tool_name: "Write", tool_input: { file_path: "a.ts" }, workspace_roots: [project] }),
+            env: { ...process.env, CURSOR_PROJECT_DIR: project, CLAUDE_PROJECT_DIR: project, CURSOR_PLUGIN_ROOT: pluginDir, TRACE_PROJECT_DIR: "" },
+            encoding: "utf8",
+          }),
+        ) as Record<string, unknown>;
+      expect(run()).toEqual({ permission: "allow" }); // not traced: hands off
+      expect(existsSync(join(project, ".trace"))).toBe(false);
+      mkdirSync(join(project, ".trace"));
+      expect(run()).toMatchObject({ permission: "deny" });
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
   });
 
   it("the committed plugin files match what the build would write", () => {

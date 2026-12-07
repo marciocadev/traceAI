@@ -34,6 +34,17 @@ Codex and Gemini CLI only load project settings from a **trusted** folder: trust
 
 ### Grok Build (gated)
 
+As a **plugin**, `plugin/` carries a Grok Build manifest (`.cursor-plugin/plugin.json`) beside Claude Code's, with its own
+hooks file (`hooks/grok-hooks.json`, calling `dist/grok.mjs` relative to the plugin folder) and MCP file (`grok-mcp.json`).
+Because the manifest names both paths, Grok Build does not pick up Claude Code's `hooks/hooks.json` or `.mcp.json`. Install
+it locally in `~/.cursor/plugins/local/trace`, or through a team marketplace from this repository
+(`.cursor-plugin/marketplace.json`). Like the Claude Code plugin, it does nothing in a project until tracing is turned on
+there. The documentation does not say in which folder a plugin's MCP server starts, so the server asks the client for its
+workspace roots (`TRACE_PROJECT_FROM_ROOTS=1`), then tries `${workspaceFolder}`, and refuses to run in its own plugin
+folder. Not yet submitted to the public marketplace (the Grok Build team reviews submissions).
+
+Per project, without the plugin:
+
 `.cursor/hooks.json` wires these Agents Window hooks to `hooks/grok-main.js`, which translates them to the same checks
 Claude Code gets:
 

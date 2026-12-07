@@ -174,7 +174,7 @@ It needs the `claude` CLI installed and signed in. The app finds it through your
 | Agent | Level | Setup in the project | Shows in the app as |
 | --- | --- | --- | --- |
 | Claude Code | **gated** | plugin, or `trace init` | gated · Claude Code |
-| Grok Build (formerly Cursor) | **gated** | `trace init --agents` | gated · grok-build |
+| Grok Build (formerly Cursor) | **gated** | plugin (local), or `trace init --agents` | gated · grok-build |
 | GitHub Copilot CLI | **gated** | `trace init` | gated · copilot-cli |
 | OpenAI Codex CLI | audit | `trace init --agents` | audit only · codex… |
 | Gemini CLI | audit | `trace init --agents` | audit only · gemini… |
@@ -192,12 +192,22 @@ Whatever the agent, you approve in the Trace app (or `trace approve` in your own
 
 ### Grok Build (formerly Cursor)
 
+**As a plugin** (no `trace init`; tracing is opt-in per project, as with the Claude Code plugin):
+
+1. Copy or link the repository's `plugin/` folder to `~/.cursor/plugins/local/trace` (for example `ln -s /path/to/traceAI/plugin ~/.cursor/plugins/local/trace`) and reload the window. Grok Build reads its `.cursor-plugin/plugin.json`: the MCP server, the hooks and nothing else. On Teams or Enterprise, an admin can instead import `https://github.com/marciocadev/traceAI` into a team marketplace (it carries `.cursor-plugin/marketplace.json`).
+2. Enable the `trace` MCP server (it shows as `plugin-trace-trace`) and allow its tools.
+3. In a project, say "use trace on this project": the first trace tool call creates `.trace/`, and from then on edits need an approved requirement. Projects nobody asked to trace are left alone.
+
+The plugin's server finds the project from the workspace root Grok Build reports (MCP roots), so it never takes the plugin's folder for the project; if no root comes, its tools answer with an error instead of tracing the wrong folder.
+
+**Per project, without the plugin**:
+
 1. In the project: `trace init --agents`. For Grok Build it writes `.cursor/mcp.json` (the MCP server), `.cursor/hooks.json` (the hooks; your own hooks in that file are kept) and the rules in `AGENTS.md`.
 2. Open the project in Grok Build. Enable the `trace` MCP server and allow its tools when asked, and trust the workspace if it asks before running project hooks.
 3. Ask for something. Grok Build proposes the requirements; its first edit is denied with a message that carries the session id, which it then passes to trace, so the session shows as **gated · grok-build**.
 4. Approve in the app. Grok Build continues by itself (the `stop` hook resumes it).
 
-**Terminal UI**: it reads the hooks `trace init` writes in `.claude/settings.json`, so `trace init` alone is enough there. Trust the project's hooks with `/hooks-trust` (or start it with `--trust`).
+**Terminal UI**: it reads Claude Code plugins and the hooks `trace init` writes in `.claude/settings.json`, so the Claude Code plugin or `trace init` is enough there (use one, not both, and not with the Grok Build plugin hooks also active in the same project: the hooks would run twice). Trust the project's hooks with `/hooks-trust` (or start it with `--trust`).
 
 ### GitHub Copilot CLI
 

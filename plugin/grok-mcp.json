@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "trace": {
+      "command": "node",
+      "args": ["${CURSOR_PLUGIN_ROOT}/dist/server.mjs"],
+      "env": { "TRACE_PROJECT_DIR": "${workspaceFolder}", "TRACE_PROJECT_FROM_ROOTS": "1" }
+    }
+  }
+}
