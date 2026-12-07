@@ -25,7 +25,7 @@ It also supports **several Claude Code sessions** at once in the same project; e
 ## Requirements
 
 - Node.js **22.5 or newer** (uses the built-in `node:sqlite`)
-- Claude Code
+- Claude Code, or another [supported coding agent](#supported-coding-agents) (Grok Build, GitHub Copilot CLI, Codex CLI, Gemini CLI)
 - For the desktop app: Rust and the Tauri 2 dependencies (on Linux/WSL: `libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev`)
 
 ## Installation
@@ -169,20 +169,57 @@ Once a project is open, the **Claude** tab is where you work: type the request t
 
 It needs the `claude` CLI installed and signed in. The app finds it through your login shell (`$SHELL -lc`, so volta/nvm installs work); set `TRACE_CLAUDE` to a full path to override. For a WSL project opened from the Windows app, Claude runs inside the distro.
 
-## Other coding agents (Codex, Gemini CLI, Grok Build)
+## Supported coding agents
 
-```bash
-trace init --agents
-```
+| Agent | Level | Setup in the project | Shows in the app as |
+| --- | --- | --- | --- |
+| Claude Code | **gated** | plugin, or `trace init` | gated · Claude Code |
+| Grok Build (formerly Cursor) | **gated** | `trace init --agents` | gated · grok-build |
+| GitHub Copilot CLI | **gated** | `trace init` | gated · copilot-cli |
+| OpenAI Codex CLI | audit | `trace init --agents` | audit only · codex… |
+| Gemini CLI | audit | `trace init --agents` | audit only · gemini… |
 
-writes `AGENTS.md` and the trace MCP server for Codex (`.codex/config.toml`), Gemini CLI (`.gemini/settings.json`) and Grok Build, formerly Cursor (`.cursor/mcp.json`).
+- **Gated**: trace's hooks block edits until you approve a requirement, record each diff against it, and resume the agent by itself after your approval.
+- **Audit**: no hooks yet, so nothing blocks the agent. The MCP server watches the working tree (git), records every file the agent changes against the active requirement, and flags edits made with no approved requirement or outside its scope.
 
-- **Grok Build** also gets trace's hooks (`.cursor/hooks.json`), so it is **gated** like Claude Code: edits are blocked until you approve, diffs are recorded per requirement, and it resumes by itself after your approval. Its Terminal UI uses the hooks `trace init` writes for Claude Code.
-- **Codex and Gemini CLI** run in **audit mode**: the server watches the working tree, records every file the agent changes against the active requirement, and flags edits made with no approved requirement or outside its scope. It records and flags; it does not block.
+Whatever the agent, you approve in the Trace app (or `trace approve` in your own terminal), never the agent. `trace init --agents` does everything `trace init` does, plus the files the other agents read, so one project can serve all of them. The paths it writes are absolute, so those files are specific to your machine. What each agent supports, with sources: [docs/agents.md](docs/agents.md).
 
-The app labels each session **gated** or **audit only**, with the agent's name.
+### Claude Code
 
-What each agent supports (MCP, hooks, `AGENTS.md`), with sources, and how audit mode works: [docs/agents.md](docs/agents.md).
+1. Install the [plugin](#as-a-claude-code-plugin-no-script-to-run), or run `trace init` in the project.
+2. Start `claude` in the project and accept the `trace` MCP server when asked (restart a session that was already open).
+3. Ask for something. The full flow is in [Using it on a project](#using-it-on-a-project).
+
+### Grok Build (formerly Cursor)
+
+1. In the project: `trace init --agents`. For Grok Build it writes `.cursor/mcp.json` (the MCP server), `.cursor/hooks.json` (the hooks; your own hooks in that file are kept) and the rules in `AGENTS.md`.
+2. Open the project in Grok Build. Enable the `trace` MCP server and allow its tools when asked, and trust the workspace if it asks before running project hooks.
+3. Ask for something. Grok Build proposes the requirements; its first edit is denied with a message that carries the session id, which it then passes to trace, so the session shows as **gated · grok-build**.
+4. Approve in the app. Grok Build continues by itself (the `stop` hook resumes it).
+
+**Terminal UI**: it reads the hooks `trace init` writes in `.claude/settings.json`, so `trace init` alone is enough there. Trust the project's hooks with `/hooks-trust` (or start it with `--trust`).
+
+### GitHub Copilot CLI
+
+1. In the project: `trace init`. Copilot CLI reads the same files as Claude Code: the MCP server in `.mcp.json`, the rules in `CLAUDE.md` (and `AGENTS.md`) and the hooks in `.claude/settings.json`. Installing trace only as a Claude Code plugin is not enough here, since the plugin writes no project files.
+2. Start `copilot` in the project and **confirm folder trust** on the first launch: without it, Copilot skips the project's MCP servers and hooks. `copilot mcp list` should show `trace`.
+3. Ask for something. Edits are denied until you approve; the session shows as **gated · copilot-cli**, and Copilot continues by itself after your approval.
+
+### OpenAI Codex CLI
+
+1. In the project: `trace init --agents`. For Codex it writes `[mcp_servers.trace]` in `.codex/config.toml` and the rules in `AGENTS.md`, which Codex reads natively.
+2. **Trust the project in Codex**: it ignores a project's `.codex/config.toml` otherwise. Then start `codex` in the project and check that the `trace` server is among its MCP servers.
+3. Ask for something. Codex runs in **audit mode** (needs git): nothing blocks its edits, but each one is recorded, shown as **seen (audit)**, and flagged when no approved requirement was active. The session shows as **audit only**. Gating Codex through its hooks: [#46](https://github.com/marciocadev/traceAI/issues/46).
+
+### Gemini CLI
+
+1. In the project: `trace init --agents`. For Gemini CLI it writes `mcpServers.trace` in `.gemini/settings.json` and adds `AGENTS.md` to `context.fileName`, so it reads the rules (it reads only `GEMINI.md` by default).
+2. **Trust the folder** (`gemini trust`): Gemini CLI connects a project's MCP servers only in a trusted folder. Then start `gemini` in the project and check that `trace` is connected.
+3. Ask for something. Gemini CLI runs in **audit mode** (needs git), like Codex. Gating it through its hooks: [#47](https://github.com/marciocadev/traceAI/issues/47).
+
+### When another agent is supported
+
+It gets its own subsection above, with the same three steps (set up, trust and check, use), a row in the table, and its details in [docs/agents.md](docs/agents.md).
 
 ## Troubleshooting
 

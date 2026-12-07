@@ -23,6 +23,11 @@ export interface HookInput {
   agent_id?: string;
   /** The coding agent when it is not Claude Code (set by the Grok Build adapters), shown with the session. */
   agent?: string;
+  /**
+   * Pairs PreToolUse's snapshot with PostToolUse when the agent gives no tool_use_id (Copilot CLI): keyed by session and
+   * file, so it is not used as the change's id (that would merge separate edits of one file).
+   */
+  snapshot_key?: string;
 }
 
 export interface HookResult {
@@ -158,9 +163,10 @@ export function preToolUse(ctx: HookCtx, input: HookInput): HookResult {
     );
   }
 
-  if (target && input.tool_use_id) {
+  const snapId = input.snapshot_key ?? input.tool_use_id;
+  if (target && snapId) {
     try {
-      saveSnapshot(ctx.projectDir, input.tool_use_id, target.abs);
+      saveSnapshot(ctx.projectDir, snapId, target.abs);
     } catch (e) {
       // A missing snapshot only degrades the diff; never block work for it.
       return { exitCode: 0, stderr: `trace: could not snapshot ${target.rel}: ${(e as Error).message}\n` };
@@ -175,7 +181,8 @@ export function postToolUse(ctx: HookCtx, input: HookInput): HookResult {
   const target = targetOf(ctx, input);
   if (!target) return OK;
   const id = input.tool_use_id ?? null;
-  const snap = id ? takeSnapshot(ctx.projectDir, id) : null;
+  const snapId = input.snapshot_key ?? id;
+  const snap = snapId ? takeSnapshot(ctx.projectDir, snapId) : null;
 
   // A failed tool call reports its error as a string and changed nothing.
   if (typeof input.tool_response === "string") return OK;

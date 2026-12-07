@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { isAbsolute, resolve } from "node:path";
 import { isEnabled } from "../enable.js";
 import { loadConfig } from "../store/config.js";
 import { openDb } from "../store/db.js";
@@ -15,6 +17,7 @@ type Json = Record<string, unknown>;
  * `toolName`, `toolInput`...) and its own tool names. Claude Code's input passes through unchanged.
  */
 export function normalizeInput(raw: Json): Json {
+  if (isCopilot(raw)) return copilotInput(raw);
   if (typeof raw["session_id"] === "string" || typeof raw["sessionId"] !== "string") return raw;
   const tool = typeof raw["toolName"] === "string" ? raw["toolName"] : undefined;
   const toolName = tool === "Shell" ? "Bash" : tool === "Delete" ? "Write" : tool;
@@ -29,6 +32,68 @@ export function normalizeInput(raw: Json): Json {
     ...(raw["toolUseId"] !== undefined ? { tool_use_id: raw["toolUseId"] } : {}),
     ...(raw["toolResponse"] !== undefined || raw["toolOutput"] !== undefined ? { tool_response: raw["toolResponse"] ?? raw["toolOutput"] } : {}),
   };
+}
+
+/**
+ * GitHub Copilot CLI runs the hooks in `.claude/settings.json` in its "VS Code-compatible" form: snake_case fields and
+ * Claude Code tool names, plus an ISO `timestamp` Claude Code never sends (checked against real Claude Code payloads).
+ * https://docs.github.com/en/copilot/reference/hooks-reference
+ */
+export const isCopilot = (raw: Json): boolean => typeof raw["timestamp"] === "string" && typeof raw["session_id"] === "string";
+
+const hash = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16);
+
+function copilotInput(raw: Json): Json {
+  const ti = (raw["tool_input"] && typeof raw["tool_input"] === "object" ? raw["tool_input"] : {}) as Json;
+  // Its edit tools name the file `path` and the strings old_str/new_str: give them the names the handlers read.
+  const path = typeof ti["file_path"] === "string" ? ti["file_path"] : typeof ti["path"] === "string" ? ti["path"] : undefined;
+  const toolInput: Json = {
+    ...ti,
+    ...(path !== undefined ? { file_path: path } : {}),
+    ...(typeof ti["old_str"] === "string" && ti["old_string"] === undefined ? { old_string: ti["old_str"] } : {}),
+    ...(typeof ti["new_str"] === "string" && ti["new_string"] === undefined ? { new_string: ti["new_str"] } : {}),
+  };
+  const session = String(raw["session_id"]);
+  const cwd = typeof raw["cwd"] === "string" ? raw["cwd"] : process.cwd();
+  return {
+    ...raw,
+    agent: "copilot-cli",
+    ...(raw["tool_input"] !== undefined ? { tool_input: toolInput } : {}),
+    // No tool_use_id: pair the PreToolUse snapshot with PostToolUse by session + file.
+    ...(path !== undefined && raw["tool_use_id"] === undefined
+      ? { snapshot_key: `copilot-${hash(session)}-${hash(isAbsolute(path) ? path : resolve(cwd, path))}` }
+      : {}),
+  };
+}
+
+/**
+ * Copilot CLI reads top-level `permissionDecision` / `additionalContext`, and its PreToolUse is fail-closed: any
+ * non-zero exit denies. trace fails open unless strict, so a failed PreToolUse exits 0 there.
+ */
+export function forCopilot(event: HookEvent, res: HookResult): HookResult {
+  const parse = (): Json => {
+    try {
+      return res.stdout ? (JSON.parse(res.stdout) as Json) : {};
+    } catch {
+      return {};
+    }
+  };
+  if (event === "pre-tool-use") {
+    const hso = parse()["hookSpecificOutput"] as Json | undefined;
+    if (hso?.["permissionDecision"] === "deny") {
+      return { exitCode: 0, stdout: JSON.stringify({ permissionDecision: "deny", permissionDecisionReason: String(hso["permissionDecisionReason"] ?? "") }), stderr: res.stderr };
+    }
+    return { exitCode: 0, stdout: JSON.stringify({ permissionDecision: "allow" }), stderr: res.stderr };
+  }
+  if (event === "post-tool-use") {
+    const ctx = (parse()["hookSpecificOutput"] as Json | undefined)?.["additionalContext"];
+    return { ...res, stdout: typeof ctx === "string" ? JSON.stringify({ additionalContext: ctx }) : undefined };
+  }
+  if (event === "session-start") {
+    const text = res.stdout?.trim();
+    return { ...res, stdout: text ? JSON.stringify({ additionalContext: text }) : undefined };
+  }
+  return res; // stop: { decision: "block", reason } is the same in both
 }
 
 /** The Terminal UI denies with `{decision: "deny", reason}` (or exit 2), not Claude Code's hookSpecificOutput. */
@@ -55,7 +120,14 @@ const denyOutput = (reason: string): string =>
  */
 export function runHook(event: HookEvent, stdin: string, env: NodeJS.ProcessEnv = process.env): HookResult {
   const res = runHookInner(event, stdin, env);
-  return env["GROK_HOOK_EVENT"] ? forGrokTerminal(event, res) : res;
+  if (env["GROK_HOOK_EVENT"]) return forGrokTerminal(event, res);
+  let raw: Json = {};
+  try {
+    raw = JSON.parse(stdin) as Json;
+  } catch {
+    // not JSON: already reported by runHookInner
+  }
+  return isCopilot(raw) ? forCopilot(event, res) : res;
 }
 
 function runHookInner(event: HookEvent, stdin: string, env: NodeJS.ProcessEnv): HookResult {
