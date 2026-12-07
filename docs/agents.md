@@ -62,8 +62,9 @@ Checked on 2026-12-06 against each vendor's documentation.
 | trace today | **gated** | audit | audit | audit | rules only (no MCP setup written) |
 
 Every agent in the table has a pre-tool hook that can deny an edit, so each one can be **gated** like Claude Code. That
-needs one adapter per agent: its event names, payload fields and deny format differ. These adapters are tracked as
-separate issues.
+needs one adapter per agent: its event names, payload fields and deny format differ. These adapters are tracked in
+[#46 Codex](https://github.com/marciocadev/traceAI/issues/46), [#47 Gemini CLI](https://github.com/marciocadev/traceAI/issues/47),
+[#48 Grok Build](https://github.com/marciocadev/traceAI/issues/48) and [#49 Copilot CLI](https://github.com/marciocadev/traceAI/issues/49).
 
 Sources:
 
