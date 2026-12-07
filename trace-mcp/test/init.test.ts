@@ -75,7 +75,7 @@ describe("trace init", () => {
     expect(agents.startsWith("# Team notes\n")).toBe(true);
     expect(agents.split(CLAUDE_MD_BEGIN)).toHaveLength(2);
     expect(agents).toContain("node_activate");
-    expect(agents).not.toContain("session_id"); // audited agents have no session id to pass
+    expect(agents).toContain("otherwise you need none"); // audited agents have no session id to pass
 
     const toml = readFileSync(join(dir, ".codex/config.toml"), "utf8");
     expect(toml).toContain('model = "gpt-5"');
@@ -90,7 +90,22 @@ describe("trace init", () => {
     expect(gemini.context.fileName).toEqual(["AGENTS.md", "CONTEXT.md"]);
 
     expect(json(".cursor/mcp.json").mcpServers.trace.env).toEqual({ TRACE_PROJECT_DIR: dir });
+    const grok = json(".cursor/hooks.json");
+    expect(grok.version).toBe(1);
+    expect(Object.keys(grok.hooks).sort()).toEqual(["afterFileEdit", "beforeShellExecution", "preToolUse", "sessionEnd", "sessionStart", "stop"]);
+    expect(grok.hooks.preToolUse).toEqual([{ command: 'node "/opt/trace/dist/hooks/grok-main.js" preToolUse', matcher: "Write|Delete", timeout: 30 }]);
+    expect(grok.hooks.stop[0]).toMatchObject({ timeout: 900, loop_limit: null });
     expect(readFileSync(join(dir, "CLAUDE.md"), "utf8")).toContain("graph_create"); // Claude Code stays wired too
+  });
+
+  it("keeps the user's own Grok Build hooks", () => {
+    mkdirSync(join(dir, ".cursor"), { recursive: true });
+    writeFileSync(join(dir, ".cursor/hooks.json"), '{"version":1,"hooks":{"afterFileEdit":[{"command":".cursor/hooks/format.sh"}]}}');
+    runInit(dir, "/opt/trace/dist", { agents: true });
+    runInit(dir, "/opt/trace/dist", { agents: true });
+    const after = json(".cursor/hooks.json").hooks.afterFileEdit;
+    expect(after).toHaveLength(2);
+    expect(after[0]).toEqual({ command: ".cursor/hooks/format.sh" });
   });
 
   it("without --agents, leaves other agents' files alone", () => {

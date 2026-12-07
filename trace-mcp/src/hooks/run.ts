@@ -8,6 +8,42 @@ import { handle, type HookEvent, type HookInput, type HookResult } from "./handl
 
 export const EVENTS: HookEvent[] = ["session-start", "user-prompt-submit", "pre-tool-use", "post-tool-use", "stop", "session-end"];
 
+type Json = Record<string, unknown>;
+
+/**
+ * Grok Build's Terminal UI runs the hooks in `.claude/settings.json` too, but sends camelCase fields (`sessionId`,
+ * `toolName`, `toolInput`...) and its own tool names. Claude Code's input passes through unchanged.
+ */
+export function normalizeInput(raw: Json): Json {
+  if (typeof raw["session_id"] === "string" || typeof raw["sessionId"] !== "string") return raw;
+  const tool = typeof raw["toolName"] === "string" ? raw["toolName"] : undefined;
+  const toolName = tool === "Shell" ? "Bash" : tool === "Delete" ? "Write" : tool;
+  return {
+    ...raw,
+    session_id: raw["sessionId"],
+    cwd: raw["cwd"] ?? raw["workspaceRoot"],
+    hook_event_name: raw["hookEventName"],
+    agent: "grok-build terminal",
+    ...(toolName !== undefined ? { tool_name: toolName } : {}),
+    ...(raw["toolInput"] !== undefined ? { tool_input: raw["toolInput"] } : {}),
+    ...(raw["toolUseId"] !== undefined ? { tool_use_id: raw["toolUseId"] } : {}),
+    ...(raw["toolResponse"] !== undefined || raw["toolOutput"] !== undefined ? { tool_response: raw["toolResponse"] ?? raw["toolOutput"] } : {}),
+  };
+}
+
+/** The Terminal UI denies with `{decision: "deny", reason}` (or exit 2), not Claude Code's hookSpecificOutput. */
+export function forGrokTerminal(event: HookEvent, res: HookResult): HookResult {
+  if (event !== "pre-tool-use" || !res.stdout) return res;
+  try {
+    const hso = (JSON.parse(res.stdout) as Json)["hookSpecificOutput"] as Json | undefined;
+    if (hso?.["permissionDecision"] !== "deny") return res;
+    const reason = String(hso["permissionDecisionReason"] ?? "");
+    return { exitCode: 2, stdout: JSON.stringify({ decision: "deny", reason }), stderr: `${res.stderr ?? ""}${reason}\n` };
+  } catch {
+    return res;
+  }
+}
+
 const denyOutput = (reason: string): string =>
   JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
 
@@ -18,12 +54,17 @@ const denyOutput = (reason: string): string =>
  * PreToolUse denies the tool call instead.
  */
 export function runHook(event: HookEvent, stdin: string, env: NodeJS.ProcessEnv = process.env): HookResult {
+  const res = runHookInner(event, stdin, env);
+  return env["GROK_HOOK_EVENT"] ? forGrokTerminal(event, res) : res;
+}
+
+function runHookInner(event: HookEvent, stdin: string, env: NodeJS.ProcessEnv): HookResult {
   let loc: ProjectLocation | null = null;
   let repo: TraceRepo | null = null;
   let sessionId: string | null = null;
   let strict = /^(1|true|yes|on)$/i.test(env["TRACE_STRICT"] ?? "");
   try {
-    const input = JSON.parse(stdin) as HookInput;
+    const input = normalizeInput(JSON.parse(stdin) as Json) as unknown as HookInput;
     sessionId = typeof input.session_id === "string" ? input.session_id : null;
     loc = resolveProject({ cwd: input.cwd, env });
     if (!isEnabled(loc.projectDir)) return { exitCode: 0 }; // not a traced project: stay out of the way

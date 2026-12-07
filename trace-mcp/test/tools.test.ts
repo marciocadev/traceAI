@@ -264,4 +264,25 @@ describe("MCP tools", () => {
     await c.callTool({ name: "node_set_status", arguments: { node_id: created.node_ids.a, status: "in_progress" } });
     expect(flushes).toBe(2);
   });
+
+  it("an audited client that passes the id of a hook-gated session follows that session from then on", async () => {
+    let auditing = true;
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await createServer(repo, {
+      audit: { session: () => (auditing ? "grok-mcp-1" : null), promote: (id) => (id === "conv-1" ? ((auditing = false), true) : false) },
+    }).connect(a);
+    const c = new Client({ name: "grok", version: "1" });
+    await c.connect(b);
+    const text = (r: unknown) => JSON.parse((r as { content: { text: string }[] }).content[0]!.text);
+    const created = text(await c.callTool({ name: "graph_create", arguments: { prompt_text: "x", new_nodes: [{ ref: "a", title: "A" }], session_id: "not-a-hook-session" } }));
+    expect(repo.exportGraph().prompts.at(-1)?.session_id).toBe("grok-mcp-1"); // unknown id: still audited
+    repo.approveProposal(created.proposal_id);
+    const act = text(await c.callTool({ name: "node_activate", arguments: { node_id: created.node_ids.a, session_id: "conv-1" } }));
+    expect(act.session_id).toBe("conv-1");
+    expect(act.note).toBeUndefined();
+    expect(repo.getActive("conv-1")?.id).toBe(created.node_ids.a);
+    // later calls without an id stay on the hooked session
+    await c.callTool({ name: "node_set_status", arguments: { node_id: created.node_ids.a, status: "in_progress" } });
+    expect(repo.exportGraph().events.filter((e) => e.kind === "node_status").at(-1)?.session_id).toBe("conv-1");
+  });
 });

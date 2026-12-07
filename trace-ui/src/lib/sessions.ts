@@ -1,7 +1,7 @@
 import type { GraphSession } from "./types";
 
-/** "codex-mcp-client 0.98.0" -> "codex-mcp-client"; hook sessions are Claude Code. */
-export const agentOf = (s: GraphSession): string => (s.mode === "audit" ? (s.agent?.split(" ")[0] ?? "unknown agent") : "Claude Code");
+/** "codex-mcp-client 0.98.0" -> "codex-mcp-client"; a hook session with no agent recorded is Claude Code. */
+export const agentOf = (s: GraphSession): string => s.agent?.split(" ")[0] ?? (s.mode === "audit" ? "unknown agent" : "Claude Code");
 
 export const GATED_HELP = "Gated: trace's hooks block edits until a user-approved requirement is active.";
 export const AUDIT_HELP =

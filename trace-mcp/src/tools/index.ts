@@ -27,7 +27,7 @@ const sessionId = z
   .min(1)
   .optional()
   .describe(
-    'Your Claude Code session id, announced at session start as "trace session_id: <id>". ' +
+    'Your session id, announced at session start as "trace session_id: <id>" (or in the message of a blocked edit). ' +
       "Pass it on your first trace call; it is remembered for later calls. Hooks attribute edits per session.",
   );
 
@@ -80,6 +80,11 @@ export interface AuditHooks {
   session?: () => string | null | undefined;
   /** Records the edits seen so far, right away (before the active node or a status changes). */
   flush?: () => void;
+  /**
+   * The agent passed `sessionId`. If its hooks registered that session (it is gated), audit mode ends and the
+   * server follows that session from now on. Returns true when it switched.
+   */
+  promote?: (sessionId: string) => boolean;
 }
 
 const AUDIT_NOTE =
@@ -99,7 +104,10 @@ export function registerTools(
   const resolve = (explicit?: string): string => {
     // Audit mode: the server is the session (the agent has no hooks to tell it one); ids it passes are ignored.
     const own = audit.session?.();
-    if (own) return own;
+    if (own) {
+      if (!explicit || explicit === own || !audit.promote?.(explicit)) return own;
+      // An agent with trace hooks (e.g. Grok Build) runs the MCP server as any other client: its hooks gate it.
+    }
     if (explicit) {
       bound = explicit;
       repo.touchSession(explicit);

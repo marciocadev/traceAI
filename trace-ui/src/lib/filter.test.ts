@@ -190,5 +190,6 @@ describe("session labels", () => {
     expect(agentOf(audit)).toBe("codex-mcp-client");
     expect(sessionOption({ ...audit, id: "abc", mode: "gated", agent: null })).toBe("abc");
     expect(agentOf({ ...audit, mode: "gated", agent: null })).toBe("Claude Code");
+    expect(agentOf({ ...audit, mode: "gated", agent: "grok-build 3.1.0" })).toBe("grok-build");
   });
 });

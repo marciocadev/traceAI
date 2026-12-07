@@ -36,7 +36,8 @@ if (argv[0] === "init") {
   }
   process.stdout.write(`trace initialised in ${target}\n${written.map((w) => `  wrote ${w}`).join("\n")}\n` +
     `Restart Claude Code, then approve the "trace" MCP server when prompted.\n` +
-    (agents ? `Codex, Gemini CLI and Grok Build pick up the server once you trust this folder in them; they run in audit mode (edits recorded and flagged, not blocked).\n` : ""));
+    (agents ? `Codex, Gemini CLI and Grok Build pick up the server once you trust this folder in them. Grok Build is gated by its hooks ` +
+      `(.cursor/hooks.json); Codex and Gemini CLI run in audit mode (edits recorded and flagged, not blocked).\n` : ""));
   process.exit(0);
 }
 

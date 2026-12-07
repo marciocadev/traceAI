@@ -7,7 +7,7 @@ trace works at three levels, depending on what the agent supports:
 2. **Audit mode.** The agent runs trace's MCP server without trace's hooks. The server watches the working tree (via git),
    records every file the agent changes, attributes it to the active requirement and flags it when no approved requirement
    was active or the file is outside the requirement's scope. It **records and flags; it never blocks.**
-3. **Gated.** trace's hooks block edits until a user-approved requirement is active. Today only Claude Code is wired this way.
+3. **Gated.** trace's hooks block edits until a user-approved requirement is active. Claude Code and Grok Build are wired this way.
 
 Every session is shown in the app as **gated** or **audit only**, with the agent's name.
 
@@ -25,11 +25,36 @@ This does everything `trace init` does for Claude Code, plus:
 | `.codex/config.toml` | Codex | `[mcp_servers.trace]` |
 | `.gemini/settings.json` | Gemini CLI | `mcpServers.trace`, and `AGENTS.md` added to `context.fileName` |
 | `.cursor/mcp.json` | Grok Build (formerly Cursor) | `mcpServers.trace` |
+| `.cursor/hooks.json` | Grok Build (Agents Window) | trace's hooks (your own hooks in the file are kept) |
 
 Each server entry sets `TRACE_PROJECT_DIR`, since not every agent starts MCP servers in the project folder. The paths
 are absolute (like `.mcp.json` for Claude Code), so these files are machine-specific.
 
 Codex and Gemini CLI only load project settings from a **trusted** folder: trust it in the agent first.
+
+### Grok Build (gated)
+
+`.cursor/hooks.json` wires these Agents Window hooks to `hooks/grok-main.js`, which translates them to the same checks
+Claude Code gets:
+
+| Hook | What trace does |
+| --- | --- |
+| `sessionStart` | registers the session (the `conversation_id`) and hands the agent its session id (`additional_context`) |
+| `preToolUse` (`Write\|Delete`) | **denies** the edit while no user-approved requirement is active; the message names the session id to pass to `node_activate` |
+| `beforeShellExecution` | denies commands that would approve, review or touch `.trace/`, as for Claude Code |
+| `afterFileEdit` | records the diff against the active requirement |
+| `stop` | records edits made through the shell, and once you decide on a pending proposal resumes the agent (`followup_message`, no `loop_limit`) |
+| `sessionEnd` | closes the session |
+
+- Grok Build's MCP client starts in audit mode like any other; as soon as the agent passes the session id its hooks
+  gave it, the server follows that session and audit mode ends (an audit session that recorded nothing is removed).
+- The **Terminal UI** reads `.claude/settings.json` itself, so `trace init` already covers it: the hooks accept its
+  camelCase input and deny in its format (`{"decision": "deny"}`, exit 2). It also reads `.cursor/hooks.json`; under it the
+  Agents Window adapter steps aside (`GROK_HOOK_EVENT` is set) so nothing runs twice. Project hooks need `/hooks-trust`.
+- Limits: the documentation does not describe `Write`'s input, so trace looks for the usual path fields. When it finds
+  none, the gate still holds, but the `.trace/` guard and `scopeMode: "block"` cannot apply before the edit (a
+  scope breach is still flagged once recorded). Without a snapshot, the "before" side of a diff is rebuilt by undoing
+  the edit's old/new strings. Deletes are recorded at `stop`.
 
 ### Audit mode in detail
 
@@ -59,16 +84,16 @@ Checked on 2026-12-06 against each vendor's documentation.
 | Edit / shell tool names | `Edit`, `Write` / `Bash` | `apply_patch`, `Edit`, `Write` / `Bash` | `write_file`, `replace` / `run_shell_command` | `Write`, `Delete` / `Shell` | `edit`, `create` / `bash`, `powershell` |
 | Session id in hook input | `session_id` | `session_id` | `session_id` | `conversation_id` | `sessionId` (or `session_id`) |
 | Project hooks | `.claude/settings.json` | `.codex/hooks.json`, trusted | `.gemini/settings.json`, fingerprinted | `.cursor/hooks.json` | `.github/hooks/*.json` |
-| trace today | **gated** | audit | audit | audit | rules only (no MCP setup written) |
+| trace today | **gated** | audit | audit | **gated** (hooks) | rules only (no MCP setup written) |
 
 Every agent in the table has a pre-tool hook that can deny an edit, so each one can be **gated** like Claude Code. That
-needs one adapter per agent: its event names, payload fields and deny format differ. These adapters are tracked in
+needs one adapter per agent: its event names, payload fields and deny format differ. Grok Build's is done (#48); the others are tracked in
 [#46 Codex](https://github.com/marciocadev/traceAI/issues/46), [#47 Gemini CLI](https://github.com/marciocadev/traceAI/issues/47),
-[#48 Grok Build](https://github.com/marciocadev/traceAI/issues/48) and [#49 Copilot CLI](https://github.com/marciocadev/traceAI/issues/49).
+and [#49 Copilot CLI](https://github.com/marciocadev/traceAI/issues/49).
 
 Sources:
 
 - Codex: [hooks](https://learn.chatgpt.com/docs/hooks), [MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli), [AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md) (moved from developers.openai.com/codex)
 - Gemini CLI: [hooks](https://geminicli.com/docs/hooks/), [hooks reference](https://geminicli.com/docs/hooks/reference/), [configuration](https://geminicli.com/docs/reference/configuration/), [MCP servers](https://geminicli.com/docs/tools/mcp-server/)
-- Grok Build: [hooks](https://docs.grok.com/build/agents-window/hooks), [MCP](https://docs.grok.com/build/agents-window/mcp), [rules](https://docs.grok.com/build/agents-window/rules) (cursor.com/docs redirects here)
+- Grok Build: [hooks](https://docs.grok.com/build/agents-window/hooks), [Terminal UI hooks](https://docs.grok.com/build/features/hooks), [MCP](https://docs.grok.com/build/agents-window/mcp), [rules](https://docs.grok.com/build/agents-window/rules) (cursor.com/docs redirects here)
 - GitHub Copilot: [about hooks](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-hooks), [hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference)

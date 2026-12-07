@@ -59,6 +59,20 @@ function startAudit(): void {
   console.error(`trace-mcp: audit mode for ${audit.agent} (session ${audit.id})`);
 }
 
+/** An id the agent passed belongs to a session its hooks registered: that session gates it, so stop auditing. */
+function promote(sessionId: string): boolean {
+  if (!audit || !opened) return false;
+  const known = opened.listSessions().find((s) => s.id === sessionId);
+  if (!known || known.mode !== "gated") return false;
+  auditScan(false); // what was seen until now stays with the audit session
+  try {
+    if (!opened.forgetEmptySession(audit.id)) opened.endSession(audit.id);
+  } catch { /* the switch matters more than closing the old session */ }
+  console.error(`trace-mcp: ${audit.agent} has trace hooks (session ${sessionId}); audit mode off`);
+  audit = null;
+  return true;
+}
+
 let closing = false;
 function shutdown(): void {
   if (closing) return;
@@ -79,7 +93,7 @@ const repo = new Proxy({} as TraceRepo, {
 });
 const server = createServer(repo, {
   criteriaVerifier: config.criteriaVerifier,
-  audit: { session: () => audit?.id, flush: () => auditScan(false) },
+  audit: { session: () => audit?.id, flush: () => auditScan(false), promote },
 });
 server.server.oninitialized = () => {
   const client = server.server.getClientVersion();
