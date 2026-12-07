@@ -42,8 +42,8 @@ describe("indexGraph / buildFlow", () => {
     nodes: [node("R1", "done"), node("R2", "in_progress", ["R1"]), node("R3", "proposed", ["R2"]), node("R4", "rejected")],
     changes: [change("C1", "R1"), change("C2", "R2"), change("C3", "R2"), change("C4", null)],
     sessions: [
-      { id: "A", cwd: null, started_at: T, last_seen_at: T, ended_at: null, active_node: "R2" },
-      { id: "B", cwd: null, started_at: T, last_seen_at: T, ended_at: T, active_node: "R2" },
+      { id: "A", cwd: null, started_at: T, last_seen_at: T, ended_at: null, active_node: "R2", mode: "gated", agent: null },
+      { id: "B", cwd: null, started_at: T, last_seen_at: T, ended_at: T, active_node: "R2", mode: "gated", agent: null },
     ],
   });
   const idx = indexGraph(g);

@@ -1,7 +1,8 @@
 import type { Ref } from "react";
 import { EMPTY_FILTER, isFilterActive, type NodeFilter, type NodeKind } from "../lib/filter";
 import { STATUS } from "../lib/status";
-import type { NodeStatus } from "../lib/types";
+import { sessionOption } from "../lib/sessions";
+import type { GraphSession, NodeStatus } from "../lib/types";
 import { cx } from "../lib/util";
 
 export type View = "graph" | "list";
@@ -9,7 +10,7 @@ export type View = "graph" | "list";
 interface Props {
   filter: NodeFilter;
   onChange: (f: NodeFilter) => void;
-  sessions: string[];
+  sessions: GraphSession[];
   view: View;
   onView: (v: View) => void;
   /** "3 of 8" while a filter is on. */
@@ -49,9 +50,9 @@ export function FilterBar({ filter, onChange, sessions, view, onView, shown, sea
         <option value="">Any kind</option>
         {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
       </select>
-      <select aria-label="Session" value={filter.session} onChange={(e) => set("session", e.target.value)} className={select} disabled={sessions.length === 0}>
+      <select aria-label="Session" value={filter.session} onChange={(e) => set("session", e.target.value)} className={cx(select, "max-w-44")} disabled={sessions.length === 0}>
         <option value="">Any session</option>
-        {sessions.map((s) => <option key={s} value={s}>{s.slice(0, 12)}</option>)}
+        {sessions.map((s) => <option key={s.id} value={s.id}>{sessionOption(s)}</option>)}
       </select>
       <label className="flex cursor-pointer items-center gap-1 text-xs">
         <input type="checkbox" checked={filter.pendingReview} onChange={(e) => set("pendingReview", e.target.checked)} /> to review

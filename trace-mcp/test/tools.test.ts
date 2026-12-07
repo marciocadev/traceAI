@@ -245,4 +245,23 @@ describe("MCP tools", () => {
     expect(timedOut.behavior).toBe("deny");
     expect(repo.pendingPermissions()).toEqual([]); // expired, not left hanging in the app
   });
+
+  it("in audit mode the server is the session: ids passed in are ignored, edits are flushed before the node changes", async () => {
+    let flushes = 0;
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await createServer(repo, { audit: { session: () => "codex-1", flush: () => flushes++ } }).connect(a);
+    const c = new Client({ name: "codex-mcp-client", version: "1" });
+    await c.connect(b);
+    const text = (r: unknown) => JSON.parse((r as { content: { text: string }[] }).content[0]!.text);
+    const created = text(await c.callTool({ name: "graph_create", arguments: { prompt_text: "x", new_nodes: [{ ref: "a", title: "A" }], session_id: "made-up" } }));
+    expect(repo.exportGraph().prompts.at(-1)?.session_id).toBe("codex-1");
+    repo.approveProposal(created.proposal_id);
+    const act = text(await c.callTool({ name: "node_activate", arguments: { node_id: created.node_ids.a } }));
+    expect(act.session_id).toBe("codex-1");
+    expect(act.note).toMatch(/Audit mode/);
+    expect(act.warning).toBeUndefined();
+    expect(repo.getActive("codex-1")?.id).toBe(created.node_ids.a);
+    await c.callTool({ name: "node_set_status", arguments: { node_id: created.node_ids.a, status: "in_progress" } });
+    expect(flushes).toBe(2);
+  });
 });

@@ -2,6 +2,9 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
+/** Marks a migration that rebuilds a table other tables reference: it runs with foreign keys off. */
+const FK_OFF = "-- foreign keys off";
+
 /** Each entry is applied once, in order; `PRAGMA user_version` tracks progress. */
 const MIGRATIONS: string[] = [
   `
@@ -180,6 +183,43 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX permission_requests_pending ON permission_requests(status, id);
   `,
+  // v13: agents without trace hooks (audit mode): how each session is tracked, by which agent, and the
+  // "Observed" change origin. SQLite cannot alter a CHECK, so changes is rebuilt (SQLite's documented
+  // 12-step procedure: foreign keys off around it, then foreign_key_check before COMMIT).
+  `${FK_OFF}
+  ALTER TABLE sessions ADD COLUMN mode TEXT NOT NULL DEFAULT 'gated' CHECK (mode IN ('gated','audit'));
+  ALTER TABLE sessions ADD COLUMN agent TEXT;
+  CREATE TABLE changes_v13 (
+    id TEXT PRIMARY KEY,
+    node_id TEXT REFERENCES nodes(id),
+    attribution TEXT NOT NULL CHECK (attribution IN ('declared','active','unattributed')),
+    session_id TEXT NOT NULL,
+    tool TEXT NOT NULL CHECK (tool IN ('Edit','Write','Bash-reconciled','Observed')),
+    file TEXT NOT NULL,
+    operation TEXT NOT NULL CHECK (operation IN ('create','modify','delete')),
+    patch TEXT NOT NULL,
+    before_hash TEXT,
+    after_hash TEXT,
+    tool_use_id TEXT,
+    rationale TEXT,
+    ts TEXT NOT NULL,
+    out_of_scope INTEGER NOT NULL DEFAULT 0,
+    reviewed_at TEXT,
+    commit_sha TEXT,
+    author_ambiguous INTEGER NOT NULL DEFAULT 0,
+    CHECK ((attribution = 'unattributed') = (node_id IS NULL))
+  );
+  INSERT INTO changes_v13(id, node_id, attribution, session_id, tool, file, operation, patch, before_hash, after_hash,
+                          tool_use_id, rationale, ts, out_of_scope, reviewed_at, commit_sha, author_ambiguous)
+    SELECT id, node_id, attribution, session_id, tool, file, operation, patch, before_hash, after_hash,
+           tool_use_id, rationale, ts, out_of_scope, reviewed_at, commit_sha, author_ambiguous FROM changes;
+  DROP TABLE changes;
+  ALTER TABLE changes_v13 RENAME TO changes;
+  CREATE INDEX changes_node ON changes(node_id);
+  CREATE INDEX changes_file ON changes(file);
+  CREATE UNIQUE INDEX changes_tool_use ON changes(tool_use_id) WHERE tool_use_id IS NOT NULL;
+  CREATE INDEX changes_commit ON changes(commit_sha);
+  `,
 ];
 
 export function openDb(path: string): DatabaseSync {
@@ -195,14 +235,23 @@ export function openDb(path: string): DatabaseSync {
 function migrate(db: DatabaseSync): void {
   const row = db.prepare("PRAGMA user_version").get() as { user_version: number };
   for (let v = row.user_version; v < MIGRATIONS.length; v++) {
+    const sql = MIGRATIONS[v]!;
+    const fkOff = sql.startsWith(FK_OFF);
+    if (fkOff) db.exec("PRAGMA foreign_keys = OFF"); // a no-op inside a transaction, so before BEGIN
     db.exec("BEGIN IMMEDIATE");
     try {
-      db.exec(MIGRATIONS[v]!);
+      db.exec(sql);
+      if (fkOff) {
+        const broken = db.prepare("PRAGMA foreign_key_check").all();
+        if (broken.length) throw new Error(`migration v${v + 1} broke ${broken.length} foreign key(s)`);
+      }
       db.exec(`PRAGMA user_version = ${v + 1}`);
       db.exec("COMMIT");
     } catch (e) {
       db.exec("ROLLBACK");
       throw e;
+    } finally {
+      if (fkOff) db.exec("PRAGMA foreign_keys = ON");
     }
   }
 }

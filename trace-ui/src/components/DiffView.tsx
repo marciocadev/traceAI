@@ -81,6 +81,7 @@ export function ChangeCard({ change, defaultOpen = false, footer, onOpenEditor, 
               </span>
             )}
             {change.tool === "Bash-reconciled" && <span title="Detected at the end of the turn, outside Edit/Write">via shell</span>}
+            {change.tool === "Observed" && <span title="Seen in the working tree: the agent that made it has no trace hooks (audit mode), so nothing blocked it">seen (audit)</span>}
             <span>{timeAgo(change.ts)}</span>
           </span>
         </span>

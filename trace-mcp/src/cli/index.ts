@@ -19,7 +19,9 @@ const HELP = `trace - requirement graph for AI-generated code
 
 Usage: trace [--project <dir>] [--json] <command>
 
-  init                               Wire a project: hooks, MCP server, CLAUDE.md rules, .gitignore
+  init [--agents] [--git-hook]       Wire a project: hooks, MCP server, CLAUDE.md rules, .gitignore
+                                     --agents: also AGENTS.md and the MCP server for Codex, Gemini CLI
+                                     and Grok Build (audit mode: edits recorded and flagged, not blocked)
 
   proposals [--all]                  List proposals awaiting approval (--all: every proposal)
   show <PRn>                         Prompt, nodes and amendments of a proposal

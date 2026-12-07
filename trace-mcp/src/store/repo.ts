@@ -23,6 +23,7 @@ import {
   type EventKind,
   type GraphHookError,
   type GraphSession,
+  type SessionMode,
   type GraphPrompt,
   type GraphRevision,
   type ModelSettableStatus,
@@ -939,16 +940,19 @@ export class TraceRepo {
   // ---------------------------------------------------------------- sessions
 
   /** Registers a session or refreshes its heartbeat (a resumed session is reopened). */
-  touchSession(sessionId: string, meta: { cwd?: string | null } = {}): void {
+  touchSession(sessionId: string, meta: { cwd?: string | null; mode?: SessionMode; agent?: string | null } = {}): void {
     const ts = this.now();
     const known = this.get("SELECT ended_at FROM sessions WHERE id = ?", sessionId);
     // New, or reopened after it ended (resume): both start a stretch of activity.
     if (!known || known["ended_at"] !== null) this.logEvent("session_start", sessionId, null, known ? "resumed" : null);
     this.run(
-      `INSERT INTO sessions(id, cwd, started_at, last_seen_at) VALUES(?,?,?,?)
+      `INSERT INTO sessions(id, cwd, started_at, last_seen_at, mode, agent) VALUES(?,?,?,?,?,?)
        ON CONFLICT(id) DO UPDATE SET last_seen_at = excluded.last_seen_at, ended_at = NULL,
-                                     cwd = COALESCE(excluded.cwd, sessions.cwd)`,
-      sessionId, meta.cwd ?? null, ts, ts,
+                                     cwd = COALESCE(excluded.cwd, sessions.cwd),
+                                     agent = COALESCE(excluded.agent, sessions.agent)` +
+        // The mode is fixed by whoever registers the session first; only an explicit one changes it.
+        (meta.mode ? `, mode = excluded.mode` : ""),
+      sessionId, meta.cwd ?? null, ts, ts, meta.mode ?? "gated", meta.agent ?? null,
     );
   }
 
@@ -973,6 +977,8 @@ export class TraceRepo {
       last_seen_at: r["last_seen_at"] as string,
       ended_at: (r["ended_at"] as string | null) ?? null,
       active_node: (r["active_node"] as string | null) ?? null,
+      mode: r["mode"] === "audit" ? "audit" : "gated",
+      agent: (r["agent"] as string | null) ?? null,
     }));
   }
 

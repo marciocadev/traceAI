@@ -32,7 +32,8 @@ export type ProposalStatus = z.infer<typeof ProposalStatus>;
 export const Attribution = z.enum(["declared", "active", "unattributed"]);
 export type Attribution = z.infer<typeof Attribution>;
 
-export const ChangeTool = z.enum(["Edit", "Write", "Bash-reconciled"]);
+/** `Observed`: seen in the working tree by an audit-mode session (an agent without trace hooks). */
+export const ChangeTool = z.enum(["Edit", "Write", "Bash-reconciled", "Observed"]);
 export type ChangeTool = z.infer<typeof ChangeTool>;
 
 /** Why the full text of a file was not kept for a change. */
@@ -211,6 +212,9 @@ export const GraphRevision = z.object({
 });
 export type GraphRevision = z.infer<typeof GraphRevision>;
 
+export const SessionMode = z.enum(["gated", "audit"]);
+export type SessionMode = z.infer<typeof SessionMode>;
+
 export const GraphSession = z.object({
   id: z.string(),
   cwd: z.string().nullable(),
@@ -218,6 +222,10 @@ export const GraphSession = z.object({
   last_seen_at: z.string(),
   ended_at: z.string().nullable(),
   active_node: z.string().nullable(),
+  /** `gated`: hooks block edits without an approved node. `audit`: no hooks; edits are recorded and flagged, not blocked. */
+  mode: SessionMode.default("gated"),
+  /** The coding agent, as its MCP client names itself (e.g. "codex-mcp-client 0.98.0"); null for hook sessions. */
+  agent: z.string().nullable().default(null),
 });
 export type GraphSession = z.infer<typeof GraphSession>;
 

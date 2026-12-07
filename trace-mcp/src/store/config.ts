@@ -21,6 +21,13 @@ export type CriteriaMode = z.infer<typeof CriteriaMode>;
 export const CriteriaVerifier = z.enum(["ai", "user"]);
 export type CriteriaVerifier = z.infer<typeof CriteriaVerifier>;
 
+/**
+ * Audit mode, for agents without trace hooks: the MCP server watches the working tree and records (and flags)
+ * edits instead of blocking them. `auto` turns it on for any MCP client that is not Claude Code.
+ */
+export const AuditSetting = z.enum(["auto", "on", "off"]);
+export type AuditSetting = z.infer<typeof AuditSetting>;
+
 const ConfigFile = z
   .object({
     scopeMode: ScopeMode.optional(),
@@ -36,6 +43,7 @@ const ConfigFile = z
     ignoreDefaults: z.boolean().optional(),
     /** Seconds the Stop hook waits for the user to decide on a pending proposal before letting the session idle. 0 = never wait. */
     waitForApproval: z.number().int().min(0).optional(),
+    audit: AuditSetting.optional(),
   })
   .passthrough();
 
@@ -49,9 +57,10 @@ export interface TraceConfig {
   ignore: string[];
   /** Seconds a finished turn waits for the user to approve a pending proposal, then resumes the AI by itself. 0 = off. */
   waitForApproval: number;
+  audit: AuditSetting;
 }
 
-export const DEFAULT_CONFIG: TraceConfig = { scopeMode: "warn", strict: false, criteriaMode: "block", criteriaVerifier: "ai", ignore: [...DEFAULT_IGNORE], waitForApproval: 600 };
+export const DEFAULT_CONFIG: TraceConfig = { scopeMode: "warn", strict: false, criteriaMode: "block", criteriaVerifier: "ai", ignore: [...DEFAULT_IGNORE], waitForApproval: 600, audit: "auto" };
 
 /**
  * Project settings from `.trace/config.json`, with `TRACE_SCOPE_MODE` and `TRACE_STRICT` overriding the file.
@@ -74,6 +83,7 @@ export function loadConfig(
         if (parsed.data.criteriaMode) config.criteriaMode = parsed.data.criteriaMode;
         if (parsed.data.criteriaVerifier) config.criteriaVerifier = parsed.data.criteriaVerifier;
         if (parsed.data.waitForApproval !== undefined) config.waitForApproval = parsed.data.waitForApproval;
+        if (parsed.data.audit) config.audit = parsed.data.audit;
         const own: string[] = [];
         for (const g of parsed.data.ignore ?? []) {
           const problem = validateGlob(g);
@@ -109,6 +119,13 @@ export function loadConfig(
     const parsed = CriteriaVerifier.safeParse(verifier);
     if (parsed.success) config.criteriaVerifier = parsed.data;
     else warnings.push(`TRACE_CRITERIA_VERIFIER="${verifier}" is not one of: ${CriteriaVerifier.options.join(", ")}`);
+  }
+
+  const audit = env["TRACE_AUDIT"];
+  if (audit) {
+    const parsed = AuditSetting.safeParse(audit);
+    if (parsed.success) config.audit = parsed.data;
+    else warnings.push(`TRACE_AUDIT="${audit}" is not one of: ${AuditSetting.options.join(", ")}`);
   }
 
   const fromEnv = env["TRACE_SCOPE_MODE"];

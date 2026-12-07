@@ -140,7 +140,6 @@ export function App() {
   const matches = matchingIds(index, filter);
   const orphansMatch = matches === null || matchOrphans(index, filter);
   const listed = listNodes(index, filter, sort, showInactive);
-  const sessionIds = index.graph.sessions.map((s) => s.id);
   const pending = index.pendingProposals.length;
   const askCount = index.graph.permissions.filter((p) => p.status === "pending").length;
   const hookErrors = index.graph.hook_errors;
@@ -220,7 +219,7 @@ export function App() {
           <FilterBar
             filter={filter}
             onChange={setFilter}
-            sessions={sessionIds}
+            sessions={index.graph.sessions}
             view={view}
             onView={setView}
             shown={matches ? { matching: matches.size, total: index.graph.nodes.length } : null}
